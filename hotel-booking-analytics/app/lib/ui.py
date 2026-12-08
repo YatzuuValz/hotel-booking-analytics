@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from lib import queries
-from lib.data import search
+from lib.data import cutoff_date, search
 
 COLORS = {"bookings": "#2E5EAA", "canceled": "#D1495B", "neutral": "#7A8B99", "line": "#EDAE49"}
 RISK_COLORS = {"Rendah": "#3C9D5D", "Sedang": "#EDAE49", "Tinggi": "#D1495B"}
@@ -57,8 +57,24 @@ def show_query(body: dict, label: str = "Query Elasticsearch (Query DSL)") -> No
         st.code(json.dumps(body, indent=2, default=str), language="json")
 
 
+def partial_note(f) -> None:
+    """Warn when the selected arrival dates reach past the replay cut-off.
+
+    Bookings made after the cut-off come in through the stream and only count towards
+    cancellation rates once their real outcome is recorded (service outcomes). Until then
+    those arrival months hold mostly long-lead historical bookings, which cancel more.
+    """
+    cutoff = cutoff_date()
+    if cutoff and (f.date_to is None or f.date_to >= cutoff):
+        st.info(f"Kedatangan mulai {cutoff.strftime('%d/%m/%Y')} belum lengkap: booking yang dibuat sejak tanggal "
+                "itu masuk lewat stream dan baru ikut dihitung setelah status akhirnya tercatat. Cancellation rate "
+                "dan jumlah booking bulan-bulan itu bisa menyimpang (bulan yang diarsir pada grafik).",
+                icon=":material/info:")
+
+
 def bar_chart(df: pd.DataFrame, series: list[tuple[str, str, str]], key: str, *, title: str = "",
-              y_title: str = "", percent: bool = False, height: int = 360, horizontal: bool = False):
+              y_title: str = "", percent: bool = False, height: int = 360, horizontal: bool = False,
+              shade_from: str | None = None):
     """Grouped bar chart whose bars can be clicked. Returns the clicked category key (or None).
 
     series = [(column, legend name, color), ...]; df needs columns "key" and "label".
@@ -73,6 +89,10 @@ def bar_chart(df: pd.DataFrame, series: list[tuple[str, str, str]], key: str, *,
     many = len(series) > 1
     fig.update_layout(title=title, barmode="group", height=height, showlegend=many, legend=LEGEND,
                       margin=dict(l=10, r=10, t=70 if many else 40, b=10), clickmode="event+select")
+    if shade_from is not None and not horizontal and shade_from in list(df["label"]):
+        start = list(df["label"]).index(shade_from)
+        fig.add_vrect(x0=start - 0.5, x1=len(df) - 0.5, fillcolor="#999", opacity=0.15, line_width=0,
+                      annotation_text="data parsial", annotation_position="top left")
     axis = fig.update_xaxes if horizontal else fig.update_yaxes
     axis(title=y_title, tickformat=".0%" if percent else None)
     if horizontal:
@@ -162,6 +182,11 @@ def booking_detail(doc: dict) -> None:
             c[3].metric("Status akhir", doc.get("reservation_status", "Batal" if doc["is_canceled"] else "Tidak batal"))
         else:
             c[3].metric("Revenue berisiko", fmt_eur(doc.get("revenue_at_risk")))
+        if level and "is_canceled" in doc:
+            hit = (doc["is_canceled"] and level == "Tinggi") or (not doc["is_canceled"] and level == "Rendah")
+            st.caption(f"Status akhir tercatat {str(doc.get('outcome_recorded_at', ''))[:19].replace('T', ' ')} UTC "
+                       f"(partial update). Prediksi {level} → kenyataan "
+                       f"{'batal' if doc['is_canceled'] else 'tidak batal'}{' ✓' if hit else ''}.")
         with st.expander("Dokumen JSON lengkap di Elasticsearch"):
             st.json(doc)
 

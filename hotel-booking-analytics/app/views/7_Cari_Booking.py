@@ -11,7 +11,7 @@ st.title("Cari Booking")
 st.caption("Cari satu booking lewat ID, atau persempit daftar dengan filter. Klik baris untuk detail lengkap.")
 
 f = current()
-booking_id = st.text_input("Booking ID", placeholder="contoh: CH-000123 atau sebagian, mis. RH-0401").strip().upper()
+booking_id = st.text_input("Booking ID", placeholder="contoh: RH-000123, CH-064910, atau awalan seperti CH-0401").strip().upper()
 
 c = st.columns(4)
 risk = c[0].multiselect("Risk level (stream)", ["Tinggi", "Sedang", "Rendah"], placeholder="Semua")
@@ -47,15 +47,40 @@ booking_list(q, key="search", title="Hasil pencarian", page_size=25)
 
 st.divider()
 st.markdown("#### Download CSV")
-st.caption("Maksimal 10.000 baris pertama sesuai filter di atas.")
+st.caption("Semua baris sesuai filter di atas (tidak dibatasi 10.000), diambil per 5.000 dengan point in time + search_after.")
+
+
+def export_all(q: dict) -> list[dict]:
+    """Deep pagination: a point in time (PIT) freezes the index view, search_after walks it page by page.
+
+    from/size stops at 10,000 hits (index.max_result_window); this does not.
+    """
+    es = get_es()
+    pit = es.open_point_in_time(index=config.ES_INDEX, keep_alive="1m")["id"]
+    rows, after = [], None
+    try:
+        while True:
+            body = {"query": q, "size": 5000, "pit": {"id": pit, "keep_alive": "1m"},
+                    "sort": [{"arrival_date": "desc"}, {"booking_id": "asc"}]}
+            if after:
+                body["search_after"] = after
+            res = es.search(**body)
+            hits = res["hits"]["hits"]
+            if not hits:
+                return rows
+            rows.extend(h["_source"] for h in hits)
+            after, pit = hits[-1]["sort"], res.get("pit_id", pit)
+    finally:
+        es.close_point_in_time(id=pit)
+
+
 if st.button("Siapkan file CSV"):
-    res = get_es().search(index=config.ES_INDEX, query=q, size=10_000,
-                          sort=[{"arrival_date": "desc"}, {"booking_id": "asc"}])
-    df = pd.DataFrame([h["_source"] for h in res["hits"]["hits"]])
+    with st.spinner("Mengambil data dari Elasticsearch..."):
+        df = pd.DataFrame(export_all(q))
     if df.empty:
         st.info("Tidak ada data untuk diunduh.")
     else:
         cols = LIST_COLUMNS + [c for c in df.columns if c not in LIST_COLUMNS]
         csv = df[[c for c in cols if c in df.columns]].to_csv(index=False).encode("utf-8")
-        st.download_button(f"Download {len(df)} baris", csv, file_name="hotel_bookings_filtered.csv",
+        st.download_button(f"Download {len(df):,} baris".replace(",", "."), csv, file_name="hotel_bookings_filtered.csv",
                            mime="text/csv", type="primary")

@@ -4,12 +4,13 @@ import streamlit as st
 from lib import queries
 from lib.data import search
 from lib.filters import current, query
-from lib.ui import COLORS, bar_chart, booking_list, fmt_int, fmt_pct, show_query
+from lib.ui import COLORS, bar_chart, booking_list, fmt_int, fmt_pct, partial_note, show_query
 
 st.title("Analisis Pembatalan")
 st.caption("Cancellation rate menurut berbagai faktor (data historis). Klik satu batang untuk melihat bookingnya.")
 
 f = current()
+partial_note(f)
 q = query(f)
 
 overall = search({"size": 0, "query": q, "aggs": queries.METRIC_AGGS})
@@ -36,7 +37,7 @@ if field == "lead_time":
 elif field == "previous_cancellations":
     body = {"size": 0, "query": q, "aggs": {"groups": {"range": {"field": "previous_cancellations", "ranges": [
         {"key": "Belum pernah batal", "to": 1}, {"key": "Pernah batal 1x", "from": 1, "to": 2},
-        {"key": "Pernah batal 2x atau lebih", "from": 2}]}, "aggs": queries.METRIC_AGGS}}}
+        {"key": "Pernah batal 2x atau lebih", "from": 2}]}, "aggs": queries.BUCKET_METRIC_AGGS}}}
 else:
     body = queries.by_terms(q, field)
 

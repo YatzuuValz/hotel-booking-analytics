@@ -1,5 +1,6 @@
 """Access to Elasticsearch (and the model metadata in S3 storage) for the dashboard."""
 import json
+from datetime import date, timedelta
 
 import streamlit as st
 
@@ -47,6 +48,27 @@ def index_status() -> tuple[bool, str]:
     if es.count(index=config.ES_INDEX)["count"] == 0:
         return False, f"Index `{config.ES_INDEX}` masih kosong. Tunggu service `etl` selesai."
     return True, ""
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def cutoff_date() -> date | None:
+    """Replay cut-off: bookings made on/after this date arrive through the stream.
+
+    Read from the index mapping's _meta (written by the ETL); falls back to the newest
+    historical booking_date + 1 day.
+    """
+    try:
+        mapping = get_es().indices.get_mapping(index=config.ES_INDEX).body
+        for index in mapping.values():
+            value = index["mappings"].get("_meta", {}).get("cutoff_booking_date")
+            if value:
+                return date.fromisoformat(value)
+        res = _search({"size": 0, "query": {"term": {"source": "historical"}},
+                       "aggs": {"m": {"max": {"field": "booking_date", "format": "yyyy-MM-dd"}}}})
+        value = res["aggregations"]["m"].get("value_as_string")
+        return date.fromisoformat(value) + timedelta(days=1) if value else None
+    except Exception:
+        return None
 
 
 @st.cache_data(ttl=300, show_spinner=False)

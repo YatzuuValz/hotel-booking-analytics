@@ -21,6 +21,7 @@ services:
       - "9200:9200"
     volumes:
       - es-data:/usr/share/elasticsearch/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
       interval: 10s
@@ -57,6 +58,7 @@ services:
       KAFKA_NUM_PARTITIONS: 1
     ports:
       - "29092:29092"
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -80,6 +82,7 @@ services:
       - "9001:9001"
     volumes:
       - storage-data:/data
+    restart: unless-stopped
 
   etl:
     build: .
@@ -89,6 +92,7 @@ services:
       DATA_PATH: /data/hotel_bookings.csv
       REPLAY_FRACTION: ${REPLAY_FRACTION:-0.10}
       FORCE_RELOAD: ${FORCE_RELOAD:-0}
+      FORCE_RETRAIN: ${FORCE_RETRAIN:-0}
       RISK_MEDIUM: ${RISK_MEDIUM:-0.4}
       RISK_HIGH: ${RISK_HIGH:-0.7}
     volumes:
@@ -120,11 +124,26 @@ services:
     command: ["python", "-m", "streaming.consumer"]
     environment:
       <<: *app-env
+      # empty = use the thresholds stored with the model
+      RISK_MEDIUM: ${RISK_MEDIUM:-}
+      RISK_HIGH: ${RISK_HIGH:-}
     depends_on:
       etl:
         condition: service_completed_successfully
       kafka:
         condition: service_healthy
+    restart: unless-stopped
+
+  outcomes:
+    # records the real outcome of streamed bookings later (partial _update + if_seq_no)
+    build: .
+    command: ["python", "-m", "streaming.outcome_updater"]
+    environment:
+      <<: *app-env
+      OUTCOME_INTERVAL: ${OUTCOME_INTERVAL:-20}
+    depends_on:
+      etl:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   app:

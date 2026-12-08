@@ -15,7 +15,7 @@ from lib.ui import LEGEND, RISK_COLORS, booking_detail, fmt_eur, fmt_eur_short, 
 
 FEED_SIZE = 30
 FEED_COLUMNS = ["ingested_at", "booking_id", "hotel", "arrival_date", "lead_time", "market_segment",
-                "deposit_type", "country", "adr", "risk_score", "risk_level"]
+                "deposit_type", "country", "adr", "risk_score", "risk_level", "status_akhir"]
 
 st.title("Live Monitor")
 st.caption("Booking baru dari stream Kafka, langsung diberi skor risiko pembatalan oleh model.")
@@ -23,9 +23,16 @@ st.caption("Booking baru dari stream Kafka, langsung diberi skor risiko pembatal
 ss = st.session_state
 ss.setdefault("live_paused", False)
 ss.setdefault("live_table_key", 0)
+if ss.get("_prev_page") != "Live Monitor":  # coming from another page: start live, not paused
+    ss.live_paused = False
+
+
+def resume_live() -> None:
+    ss.live_paused = False
+    ss.live_table_key += 1  # new table key clears the selection
 
 f = current()
-only_high = st.toggle("Hanya tampilkan risiko Tinggi", key="live_only_high")
+only_high = st.toggle("Hanya tampilkan risiko Tinggi", key="live_only_high", on_change=resume_live)
 # Arrival dates of replayed bookings are in the past, so the date filter is not applied here.
 stream_q = query(f, [{"term": {"source": "stream"}}], dates=False, sources=False)
 feed_q = query(f, [{"term": {"source": "stream"}}] + ([{"term": {"risk_level": "Tinggi"}}] if only_high else []),
@@ -40,9 +47,16 @@ def fetch() -> dict:
             "levels": {"terms": {"field": "risk_level"}},
             "avg_score": {"avg": {"field": "risk_score"}},
             "at_risk": {"sum": {"field": "revenue_at_risk"}},
-            "per_minute": {"date_histogram": {"field": "ingested_at", "fixed_interval": "1m",
-                                              "min_doc_count": 0},
-                           "aggs": {"high": {"filter": {"term": {"risk_level": "Tinggi"}}}}},
+            # only the last 30 minutes: a histogram over weeks of data would hit the bucket limit
+            "last_30_min": {
+                "filter": {"range": {"ingested_at": {"gte": "now-30m/m"}}},
+                "aggs": {"per_minute": {
+                    "date_histogram": {"field": "ingested_at", "fixed_interval": "1m", "min_doc_count": 0,
+                                       "extended_bounds": {"min": "now-30m/m", "max": "now/m"}},
+                    "aggs": {"high": {"filter": {"term": {"risk_level": "Tinggi"}}}},
+                }},
+            },
+            "with_outcome": {"filter": {"exists": {"field": "is_canceled"}}},
         },
         "track_total_hits": True,
     }
@@ -88,7 +102,7 @@ def render() -> None:
                           legend=dict(orientation="h", yanchor="top", y=-0.02, x=0.5, xanchor="center"))
         st.plotly_chart(fig, use_container_width=True)
     with right:
-        minutes = aggs["per_minute"]["buckets"][-30:]
+        minutes = aggs["last_30_min"]["per_minute"]["buckets"]
         fig = go.Figure()
         fig.add_bar(x=[b["key_as_string"][11:16] for b in minutes], y=[b["doc_count"] for b in minutes],
                     name="Semua", marker_color="#2E5EAA")
@@ -105,6 +119,8 @@ def render() -> None:
         st.info("Belum ada booking yang cocok.")
         return
     df = pd.DataFrame(docs)
+    if "is_canceled" in df.columns:  # outcome recorded later by the outcomes service (partial update)
+        df["status_akhir"] = df["is_canceled"].map({True: "Batal", False: "Datang"})
     df = df[[c for c in FEED_COLUMNS if c in df.columns]]
     df["ingested_at"] = df["ingested_at"].str.replace("T", " ").str[:19]
     event = st.dataframe(risk_badge_style(df), use_container_width=True, hide_index=True, on_select="rerun",
@@ -115,8 +131,7 @@ def render() -> None:
         st.rerun()
     if ss.live_paused:
         if st.button("▶ Lanjutkan live", type="primary"):
-            ss.live_paused = False
-            ss.live_table_key += 1  # new table key clears the selection
+            resume_live()
             st.rerun()
         if rows:
             booking_detail(docs[rows[0]])

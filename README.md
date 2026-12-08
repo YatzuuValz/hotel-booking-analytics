@@ -10,7 +10,7 @@ Kafka dan diberi skor risiko pembatalan, lalu semuanya ditampilkan di dashboard 
 |---|---|
 | [`Project Brief Hotel Booking Analytics.md`](Project%20Brief%20Hotel%20Booking%20Analytics.md) | **Mulai dari sini.** Konteks lengkap project (tugas, dataset, arsitektur, rancangan database, model, halaman, pembagian tugas) yang sudah sesuai dengan kode, plus **Log perubahan** di bagian bawah |
 | `Project Brief Hotel Booking Analytics.pdf` | Versi asli brief (6 Nov 2026), sebelum disesuaikan; perbedaannya tercatat di Log perubahan |
-| `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (10 slide) |
+| `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (10 slide; slide 4 sampai 10 belum disesuaikan dengan kode) |
 | [`hotel-booking-analytics/`](hotel-booking-analytics/) | Source code lengkap + dataset; lihat [README-nya](hotel-booking-analytics/README.md) |
 
 ## Menjalankan
@@ -25,16 +25,33 @@ docker compose up --build
 Lalu buka http://localhost:8501. Penjelasan service, port, dan troubleshooting ada di
 [hotel-booking-analytics/README.md](hotel-booking-analytics/README.md).
 
+Perintah yang sering dipakai (sama di PowerShell dan bash, dijalankan dari `hotel-booking-analytics/`):
+
+```bash
+docker compose run --rm -e FORCE_RELOAD=1 etl                       # muat ulang data ke index baru + latih ulang model
+docker compose run --rm -e FORCE_RETRAIN=1 etl                      # hanya latih ulang model
+docker compose run --rm producer python -m streaming.reset_stream   # hapus booking stream, lalu:
+docker compose restart producer                                     # putar ulang stream dari awal
+```
+
 ## Status (9 Des 2026)
 
-- Source code selesai dan sudah dijalankan penuh di satu laptop: ETL, model, streaming, dan 8 halaman dashboard.
+- Source code selesai dan sudah dijalankan penuh di satu laptop: ETL, model, streaming, hasil akhir booking
+  stream, dan 8 halaman dashboard. Repo GitHub ini sudah ada.
+- 9 Des 2026: perbaikan setelah review. Kebocoran data di model diperbaiki (kolom parkir dibuang, training
+  as-of), jadi ROC-AUC turun dari 0,895 ke 0,790 (validasi) dan 0,795 (replay), angka yang jujur. Ditambah
+  alias + index template, partial update dengan `if_seq_no`, DLQ Kafka, PIT + `search_after`, dan agregasi
+  `bucket_script` / `percentiles` / `cardinality` / `significant_terms`. Rinciannya di Log perubahan brief.
 - Belum: uji di laptop lain, laporan PDF, slide presentasi PDF, video demo.
-- Deck masih perlu disesuaikan di beberapa slide (lihat Log perubahan di brief): slide 4 (pembagian data menurut
-  `booking_date`, staging RustFS bukan MinIO) dan slide 7 (8 halaman, bukan 6).
+- Deck belum disesuaikan di slide 4 sampai 10 (rincian di Log perubahan brief): slide 4 (MinIO, pembagian
+  "menurut tanggal kedatangan", sumber Elasticsearch), slide 5 (contoh `B-000123`, `room_nights`), slide 6
+  (hanya Logistic Regression 4 fitur), slide 7 sampai 10 (6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO).
 
 ## Catatan untuk reviewer (manusia atau AI)
 
 - Kalau brief PDF dan brief Markdown berbeda, yang berlaku adalah **Markdown**.
 - Bagian yang paling penting dinilai adalah rancangan NoSQL: `hotel-booking-analytics/etl/es_mapping.json`
-  (mapping eksplisit, `dynamic: strict`) dan `hotel-booking-analytics/app/lib/queries.py` (semua query dan agregasi Elasticsearch).
+  (mapping eksplisit, `dynamic: strict`), `hotel-booking-analytics/etl/run_etl.py` (index template, alias,
+  `_reindex`), `hotel-booking-analytics/streaming/outcome_updater.py` (partial update + `if_seq_no`), dan
+  `hotel-booking-analytics/app/lib/queries.py` (query dan agregasi Elasticsearch; sebagian ada langsung di `app/views/`).
 - Dataset: Antonio, Almeida & Nunes (2019), *Hotel booking demand datasets*, Data in Brief, lisensi CC BY 4.0.

@@ -4,16 +4,21 @@ Each message is one booking with only the columns known when the booking is made
 sent in booking_date order every 1-2 seconds so it feels like live traffic.
 
 Run with:  python -m streaming.producer
+When every booking has been sent the producer exits. To replay again from the start:
+  docker compose run --rm producer python -m streaming.reset_stream
+  docker compose restart producer
 """
 import json
 import math
 import random
+import signal
+import sys
 import time
 
 from confluent_kafka import Producer
 
 from common import config, storage
-from common.es import es_client
+from common.es import es_client, wait_for_es
 from streaming.kafka_utils import ensure_topic, wait_for_kafka
 
 
@@ -34,14 +39,15 @@ def clean_value(value):
 
 
 def already_streamed() -> int:
-    """How many stream bookings are already in Elasticsearch (resume after a restart)."""
-    try:
-        es = es_client()
-        if not es.indices.exists(index=config.ES_INDEX):
-            return 0
-        return es.count(index=config.ES_INDEX, query={"term": {"source": "stream"}})["count"]
-    except Exception:
+    """How many stream bookings are already in Elasticsearch (resume after a restart).
+
+    Errors are not swallowed: silently returning 0 would replay everything again.
+    """
+    es = es_client()
+    wait_for_es(es)
+    if not es.indices.exists(index=config.ES_INDEX):
         return 0
+    return es.count(index=config.ES_INDEX, query={"term": {"source": "stream"}})["count"]
 
 
 def on_delivery(err, msg):
@@ -50,6 +56,7 @@ def on_delivery(err, msg):
 
 
 def main() -> None:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     s3 = storage.s3_client()
     storage.wait_for_s3(s3)
     storage.wait_for_object(s3, config.BUCKET_CLEAN, config.REPLAY_QUEUE_KEY)
@@ -78,7 +85,8 @@ def main() -> None:
         time.sleep(random.uniform(config.STREAM_DELAY_MIN, config.STREAM_DELAY_MAX))
 
     producer.flush(30)
-    log("Semua booking replay sudah terkirim")
+    log("Semua booking replay sudah terkirim. Untuk mengulang: "
+        "docker compose run --rm producer python -m streaming.reset_stream, lalu docker compose restart producer")
 
 
 if __name__ == "__main__":

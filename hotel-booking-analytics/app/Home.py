@@ -11,20 +11,20 @@ from lib.filters import render_sidebar  # noqa: E402
 
 pages = {
     "Ringkasan": [
-        st.Page("pages/1_Ringkasan.py", title="Ringkasan", icon=":material/dashboard:", default=True),
-        st.Page("pages/2_Tren_dan_Musim.py", title="Tren & Musim", icon=":material/calendar_month:"),
+        st.Page("views/1_Ringkasan.py", title="Ringkasan", icon=":material/dashboard:", default=True),
+        st.Page("views/2_Tren_dan_Musim.py", title="Tren & Musim", icon=":material/calendar_month:"),
     ],
     "Analisis": [
-        st.Page("pages/3_Segmen_Pasar.py", title="Segmen Pasar", icon=":material/groups:"),
-        st.Page("pages/4_Analisis_Pembatalan.py", title="Analisis Pembatalan", icon=":material/event_busy:"),
-        st.Page("pages/5_Asal_Tamu.py", title="Asal Tamu", icon=":material/public:"),
+        st.Page("views/3_Segmen_Pasar.py", title="Segmen Pasar", icon=":material/groups:"),
+        st.Page("views/4_Analisis_Pembatalan.py", title="Analisis Pembatalan", icon=":material/event_busy:"),
+        st.Page("views/5_Asal_Tamu.py", title="Asal Tamu", icon=":material/public:"),
     ],
     "Operasional": [
-        st.Page("pages/6_Live_Monitor.py", title="Live Monitor", icon=":material/sensors:"),
-        st.Page("pages/7_Cari_Booking.py", title="Cari Booking", icon=":material/search:"),
+        st.Page("views/6_Live_Monitor.py", title="Live Monitor", icon=":material/sensors:"),
+        st.Page("views/7_Cari_Booking.py", title="Cari Booking", icon=":material/search:"),
     ],
     "Model": [
-        st.Page("pages/8_Info_Model.py", title="Info Model", icon=":material/model_training:"),
+        st.Page("views/8_Info_Model.py", title="Info Model", icon=":material/model_training:"),
     ],
 }
 nav = st.navigation(pages)
@@ -47,4 +47,7 @@ if not ready:
     st.stop()
 
 render_sidebar()
+# Remember the previous page (Live Monitor un-pauses when you come back to it).
+st.session_state["_prev_page"] = st.session_state.get("_cur_page")
+st.session_state["_cur_page"] = nav.title
 nav.run()

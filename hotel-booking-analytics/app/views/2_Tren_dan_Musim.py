@@ -3,14 +3,15 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from lib import queries
-from lib.data import search
+from lib.data import cutoff_date, search
 from lib.filters import current, query
-from lib.ui import COLORS, LEGEND, MONTH_NAMES, bar_chart, booking_list, fmt_eur, show_query
+from lib.ui import COLORS, LEGEND, MONTH_NAMES, bar_chart, booking_list, fmt_eur, partial_note, show_query
 
 st.title("Tren & Musim")
 st.caption("Klik satu bulan pada grafik pertama untuk melihat daftar booking bulan itu, lalu klik satu booking.")
 
 f = current()
+partial_note(f)
 body = queries.monthly(query(f))
 df = queries.buckets_frame(search(body)["aggregations"]["per_month"]["buckets"])
 if df.empty:
@@ -20,6 +21,7 @@ if df.empty:
 clicked = bar_chart(
     df, [("bookings", "Booking", COLORS["bookings"]), ("canceled", "Batal", COLORS["canceled"])],
     key="trend_month", title="Booking vs batal per bulan kedatangan", y_title="Jumlah booking",
+    shade_from=cutoff_date().strftime("%Y-%m") if cutoff_date() else None,
 )
 
 c1, c2 = st.columns(2)

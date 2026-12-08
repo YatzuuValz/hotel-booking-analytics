@@ -2,9 +2,10 @@
 
 Tugas kelompok Basis Data Lanjut, Fasilkom UI, Gasal 2026/2027 (kelompok lockinla).
 
-Dashboard analitik booking hotel. Sekitar 119 ribu booking historis diproses lewat ETL ke
-**Elasticsearch** (database NoSQL utama), lalu booking baru dialirkan lewat **Kafka** dan
-langsung diberi skor risiko pembatalan sebelum disimpan ke index yang sama.
+Dashboard analitik booking hotel. 107.138 booking historis diproses lewat ETL ke
+**Elasticsearch** (database NoSQL utama), lalu 12.070 booking terbaru dialirkan lewat **Kafka** dan
+langsung diberi skor risiko pembatalan sebelum disimpan ke index yang sama. Hasil akhir booking stream
+dicatat belakangan dengan partial update, jadi prediksi bisa dibandingkan dengan kenyataan.
 
 ```
 JALUR BATCH (sekali di awal)                 JALUR STREAMING (terus-menerus)
@@ -13,8 +14,8 @@ hotel_bookings.csv                           10% booking terbaru (urut booking_d
   -> transform.py (Pandas)                     -> consumer.py: transform.py yang sama
   -> RustFS clean/ (Parquet)                                   + model dari RustFS models/
   -> Bulk API -> Elasticsearch  <------------------------------ index 1 dokumen per booking
-  -> train_model.py -> RustFS models/
-                       Elasticsearch index hotel-bookings -> Streamlit dashboard (8 halaman)
+  -> train_model.py -> RustFS models/        outcome_updater.py: hasil akhir (partial _update)
+                       Elasticsearch alias hotel-bookings -> Streamlit dashboard (8 halaman)
 ```
 
 ## Cara menjalankan
@@ -43,47 +44,60 @@ Setelah itu `producer` dan `consumer` mulai jalan, dan halaman **Live Monitor** 
 |---|---|
 | http://localhost:8501 | Dashboard Streamlit |
 | http://localhost:9200 | Elasticsearch API, mis. `/hotel-bookings/_count` |
+| http://localhost:9000 | RustFS API S3 (dipakai `boto3`) |
 | http://localhost:9001 | RustFS console, storage S3 (login `rustfsadmin` / `rustfsadmin`) |
+| `localhost:29092` | Kafka dari laptop (mis. untuk mengintip topic) |
 | http://localhost:5601 | Kibana, hanya kalau dijalankan dengan `docker compose --profile kibana up` |
 
 Perintah yang berguna:
 
 ```bash
-docker compose logs -f etl consumer     # lihat proses ETL dan skor booking baru
-FORCE_RELOAD=1 docker compose up etl    # muat ulang data dan latih ulang model
-docker compose down -v                  # hapus semua container dan data (mulai dari nol)
+docker compose logs -f etl consumer outcomes            # proses ETL, skor booking baru, hasil akhir
+docker compose run --rm -e FORCE_RELOAD=1 etl           # index baru + pindah alias (stream ikut), latih ulang model
+docker compose run --rm -e FORCE_RETRAIN=1 etl          # hanya latih ulang; consumer memuat model baru dalam ~1 menit
+docker compose run --rm producer python -m streaming.reset_stream   # hapus dokumen stream ...
+docker compose restart producer                         # ... lalu putar ulang stream dari awal
+docker compose run --rm outcomes python -m streaming.outcome_updater --all   # catat semua hasil akhir sekarang (demo)
+docker compose down -v                                  # hapus semua container dan data (mulai dari nol)
 ```
 
+Perintah di atas sama di PowerShell dan bash (pakai `-e`, bukan `VAR=1 docker ...`).
+
 Pengaturan (kecepatan stream, ambang risk level, versi image) ada di `.env.example`. Salin ke `.env` untuk mengubahnya.
+`RISK_MEDIUM` / `RISK_HIGH` dipakai saat training dan, kalau diisi, langsung oleh consumer (`docker compose up -d consumer`).
 
 ## Struktur
 
 ```
-docker-compose.yml   7 service: elasticsearch, kafka, storage (RustFS), etl, producer, consumer, app (+ kibana opsional)
-Dockerfile           satu image Python untuk etl, producer, consumer, app (versi library sama)
+docker-compose.yml   8 service: elasticsearch, kafka, storage (RustFS), etl, producer, consumer, outcomes, app (+ kibana opsional)
+Dockerfile           satu image Python untuk semua service Python (versi library sama)
+data/                hotel_bookings.csv (ikut di repo)
 common/              konfigurasi, client Elasticsearch, helper storage S3 (boto3)
 etl/
   transform.py       cleaning + kolom turunan, dipakai ETL batch DAN consumer
-  run_etl.py         raw -> clean -> Elasticsearch (Bulk API)
-  es_mapping.json    settings + mapping eksplisit index hotel-bookings
+  run_etl.py         raw -> clean -> index baru (Bulk API) -> _reindex stream -> pindah alias
+  es_mapping.json    settings + mapping eksplisit (didaftarkan sebagai index template)
 ml/
-  features.py        daftar fitur model (tanpa kolom yang bocor)
-  train_model.py     Logistic Regression vs Random Forest, simpan ke bucket models/
+  features.py        daftar fitur model + LEAKAGE_COLUMNS (kolom yang bocor)
+  train_model.py     as-of training, Logistic Regression vs Random Forest, simpan ke bucket models/
 streaming/
+  kafka_utils.py     tunggu broker, buat topic
   producer.py        replay booking ke Kafka (1 per 1-2 detik)
-  consumer.py        Kafka -> transform -> model -> Elasticsearch
+  consumer.py        Kafka -> transform -> model -> Elasticsearch (pesan rusak -> new-bookings-dlq)
+  outcome_updater.py hasil akhir booking stream: bulk partial _update + if_seq_no
+  reset_stream.py    _delete_by_query semua dokumen stream
 app/
   Home.py            navigasi + filter global di sidebar
   lib/queries.py     semua Query DSL Elasticsearch yang dipakai dashboard
-  pages/             8 halaman
+  views/             8 halaman (bukan pages/, karena navigasi lewat st.navigation)
 ../Project Brief Hotel Booking Analytics.md   konteks lengkap project + log perubahan (di folder atas)
 ```
 
 ## Rancangan database (Elasticsearch)
 
-* **Satu booking = satu dokumen JSON** di index `hotel-bookings`. Semua informasi booking
+* **Satu booking = satu dokumen JSON** di index `hotel-bookings-<waktu>`, diakses lewat alias `hotel-bookings`. Semua informasi booking
   ada di dokumen itu (denormalisasi), jadi tidak ada JOIN.
-* `_id` dokumen = `booking_id` (mis. `CH-000123`, `RH-040060`), jadi pesan Kafka yang terbaca dua kali
+* `_id` dokumen = `booking_id` (nomor baris CSV: `RH-000001` sampai `RH-040060`, lalu `CH-040061` sampai `CH-119390`), jadi pesan Kafka yang terbaca dua kali
   hanya menimpa dokumen yang sama.
 * **Mapping eksplisit** dengan `"dynamic": "strict"` (lihat `etl/es_mapping.json`): kategori bertipe
   `keyword` untuk filter dan agregasi, angka `integer`/`float`, tanggal `date`. Field yang tidak
@@ -91,8 +105,13 @@ app/
 * Settings: `number_of_shards: 1`, `number_of_replicas: 0` (satu node, cluster tetap green),
   `refresh_interval: 1s` (near real-time). Saat bulk load, refresh dimatikan sementara (`-1`) supaya
   lebih cepat, lalu dikembalikan ke `1s`.
-* Dokumen dari stream tidak punya `is_canceled` (hasilnya belum diketahui saat booking masuk),
+* **Index template + alias.** `hotel-bookings-template` memberi settings dan mapping ke setiap index
+  `hotel-bookings-*`. `FORCE_RELOAD` mengisi index baru, menyalin dokumen stream dengan `_reindex`,
+  lalu memindah alias dalam satu request `_aliases` yang atomik. Mapping menyimpan `_meta` (tanggal cut-off).
+* Dokumen dari stream tidak punya `is_canceled` saat masuk (hasilnya belum diketahui),
   tetapi punya `risk_score`, `risk_level`, `revenue_at_risk`, `ingested_at`, dan `model_version`.
+  Service `outcomes` menambahkan hasil akhirnya belakangan dengan **partial update** (`_update` + `doc`) dan
+  **optimistic concurrency** (`if_seq_no` + `if_primary_term`; bentrok 409 dicoba lagi).
 
 Lapisan penyimpanan:
 
@@ -101,7 +120,7 @@ Lapisan penyimpanan:
 | Raw | RustFS bucket `raw/` | `hotel_bookings.csv` asli, tidak diubah |
 | Clean | RustFS bucket `clean/` | `historical.parquet`, `replay.parquet`, `replay_queue.parquet`, `etl_summary.json` |
 | Model | RustFS bucket `models/` | `cancel_model.joblib`, `model_metadata.json` |
-| Serving | Elasticsearch index `hotel-bookings` | Data yang di-query dashboard |
+| Serving | Elasticsearch alias `hotel-bookings` → `hotel-bookings-<waktu>` | Data yang di-query dashboard |
 
 Fitur Elasticsearch yang dipakai dashboard (setiap grafik punya tombol **Query Elasticsearch** untuk melihat query-nya):
 
@@ -110,37 +129,50 @@ Fitur Elasticsearch yang dipakai dashboard (setiap grafik punya tombol **Query E
 | KPI | `bool` + `filter`, agregasi `filter`, `avg`, `sum` |
 | Tren bulanan | `date_histogram` per bulan + sub-agregasi |
 | Musim (bulan dalam setahun) | `terms` pada `arrival_month` |
-| Segmen, negara, deposit, channel | agregasi `terms` |
+| Segmen, negara, deposit, channel | agregasi `terms`; cancel rate per bucket dengan `bucket_script`; median ADR dengan `percentiles` |
+| Jumlah negara asal | `cardinality` |
 | Rentang lead time | agregasi `range` |
+| Ciri booking stream berisiko tinggi | `significant_terms` (background: semua booking stream) |
 | Drill-down ke daftar booking | `bool` query dengan `term` / `range`, paging `from` / `size` |
 | Cari booking | GET by `_id`, `prefix` pada `booking_id` |
-| Live Monitor | `range` `ingested_at >= now-5m`, `date_histogram` per menit, sort `ingested_at` desc |
+| Download CSV semua hasil | point in time (PIT) + `search_after` (tanpa batas 10.000) |
+| Live Monitor | `range` `ingested_at >= now-5m`, `date_histogram` per menit (30 menit, `extended_bounds`), sort `ingested_at` desc |
+| Hasil akhir booking stream | bulk `_update` parsial + `if_seq_no` / `if_primary_term` |
+| Muat ulang / reset | index template, `_reindex`, `_aliases`, `_delete_by_query` |
 
 ## Halaman dashboard
 
-Filter global di sidebar (tipe hotel, rentang tanggal kedatangan, market segment, sumber data) berlaku di semua halaman.
+Filter global di sidebar (tipe hotel, rentang tanggal kedatangan, market segment, sumber data) berlaku di halaman
+Ringkasan sampai Cari Booking (status pipeline di Ringkasan selalu seluruh index). Live Monitor hanya memakai tipe hotel
+dan segmen; Info Model tanpa filter. Halaman 1 sampai 5 memberi catatan **data parsial** untuk kedatangan mulai 7 Mar 2017.
 
 | Grup | Halaman | Isi | Drill-down |
 |---|---|---|---|
 | Ringkasan | Ringkasan | KPI: total booking, cancellation rate, rata-rata ADR, estimasi revenue, room nights; tren kecil; per hotel; status pipeline | Filter global |
 | Ringkasan | Tren & Musim | Booking vs batal per bulan, ADR per bulan, room nights, pola musiman | Klik bulan -> daftar booking -> detail |
-| Analisis | Segmen Pasar | Volume, cancel rate, ADR, revenue per market segment / channel / tipe customer / meal | Klik segmen -> daftar booking -> detail |
+| Analisis | Segmen Pasar | Volume, cancel rate, rata-rata dan median ADR, revenue per market segment / channel / tipe customer / meal | Klik segmen -> daftar booking -> detail |
 | Analisis | Analisis Pembatalan | Cancel rate per lead time, deposit, segmen, channel, tipe customer, tamu berulang, riwayat batal | Klik kategori -> daftar booking -> detail |
-| Analisis | Asal Tamu | Peta choropleth jumlah booking / cancel rate, top 10 negara | Klik negara -> tren + daftar booking |
-| Operasional | Live Monitor | Feed stream yang refresh tiap 5 detik, booking masuk, sebaran risk level, risiko tinggi merah | Klik booking -> detail, skor, saran tindakan |
-| Operasional | Cari Booking | Cari `booking_id`, filter tambahan, paging, download CSV | Klik baris -> detail lengkap |
-| Model | Info Model | Perbandingan model, metrik pada data replay, confusion matrix, feature importance, risk level | - |
+| Analisis | Asal Tamu | Jumlah negara, peta choropleth jumlah booking / cancel rate, top 10 negara | Klik negara -> tren + daftar booking |
+| Operasional | Live Monitor | Feed stream yang refresh tiap 5 detik, booking masuk per menit, sebaran risk level, status akhir, risiko tinggi merah | Klik booking -> detail, skor, saran tindakan |
+| Operasional | Cari Booking | Cari `booking_id` (persis atau awalan), filter tambahan, paging, download CSV semua hasil | Klik baris -> detail lengkap |
+| Model | Info Model | Perbandingan model, metrik validasi dan replay, confusion matrix, feature importance, risk level, evaluasi langsung, `significant_terms` | - |
 
 ## Model risiko pembatalan
 
-* Data historis diurutkan menurut `booking_date`: 80% paling awal untuk latih, 20% berikutnya untuk validasi.
-  Data replay (10% terbaru) jadi data uji, yaitu persis booking yang dikirim lewat stream.
+* **As-of training**: pool latih hanya booking historis yang tamunya sudah pulang sebelum cut-off 7 Mar 2017
+  (86.975 dari 107.138), karena hasil booking lain belum diketahui pada tanggal itu. Pool diurutkan menurut
+  `booking_date`: 20% terbaru jadi validasi (17.395), data latih adalah sisanya yang sudah selesai sebelum awal
+  validasi (56.759). Data replay (12.070) jadi data uji, yaitu persis booking yang dikirim lewat stream.
 * Logistic Regression (baseline) dibandingkan dengan Random Forest pada ROC-AUC validasi; yang terbaik
-  dilatih ulang dengan seluruh data historis dan disimpan sebagai satu `Pipeline` scikit-learn.
+  dilatih ulang dengan seluruh pool dan disimpan sebagai satu `Pipeline` scikit-learn.
 * Kolom yang dibuang karena data leakage: `is_canceled` (label), `reservation_status`,
-  `reservation_status_date`, `assigned_room_type`, `booking_changes`.
-* Risk level: Rendah < 0,4 ≤ Sedang < 0,7 ≤ Tinggi. Halaman Info Model menunjukkan persentase batal
-  sebenarnya di tiap level pada data validasi dan replay.
+  `reservation_status_date`, `assigned_room_type`, `booking_changes`, `required_car_parking_spaces`
+  (parkir dicatat saat check-in: dari 7.416 booking berparkir tidak ada yang batal).
+* Hasil Random Forest (model `20261208-182313`): ROC-AUC validasi 0,790, replay 0,795; replay precision 64%,
+  recall 29%, precision@10% 66% (cancel rate replay 28,7%). Logistic Regression: validasi 0,776.
+* Risk level: Rendah < 0,4 ≤ Sedang < 0,7 ≤ Tinggi. Di replay, booking Tinggi 87% benar-benar batal,
+  Sedang 59%, Rendah 21,5%. Halaman Info Model menunjukkan angka ini untuk validasi, replay, dan stream yang
+  hasil akhirnya sudah tercatat.
 
 ## Keterbatasan
 
@@ -148,6 +180,9 @@ Filter global di sidebar (tipe hotel, rentang tanggal kedatangan, market segment
 * Tidak ada jumlah kamar, jadi okupansi diganti **room nights**.
 * Streaming adalah simulasi (replay data lama). Tanggal kedatangan booking stream tetap tanggal asli;
   waktu masuk sistem ada di `ingested_at`.
+* Kedatangan April sampai Agustus 2017 di data historis kebanyakan booking jauh hari, jadi cancel rate-nya
+  tampak 51 sampai 53% (aslinya 43 sampai 44%). Dashboard menandainya sebagai data parsial; service `outcomes`
+  melengkapinya selama stream berjalan.
 
 ## Kalau ada masalah
 
@@ -158,7 +193,9 @@ Filter global di sidebar (tipe hotel, rentang tanggal kedatangan, market segment
 * **Elasticsearch berhenti sendiri / exit 137**: RAM Docker kurang. Naikkan memori Docker Desktop
   atau tutup aplikasi berat lain.
 * **Dashboard bilang index belum ada**: tunggu `docker compose logs -f etl` sampai muncul `Selesai`.
-* **Live Monitor kosong**: cek `docker compose logs -f producer consumer`.
+* **Live Monitor kosong**: cek `docker compose logs -f producer consumer`. Kalau producer bilang semua
+  booking sudah dikirim, jalankan `reset_stream` (lihat Perintah yang berguna).
+* **Pesan Kafka rusak**: consumer tidak berhenti; pesannya masuk topic `new-bookings-dlq` dan tercatat di log consumer.
 
 ## Sumber
 

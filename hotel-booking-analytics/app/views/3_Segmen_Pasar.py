@@ -6,7 +6,7 @@ import streamlit as st
 from lib import queries
 from lib.data import search
 from lib.filters import current, query
-from lib.ui import COLORS, bar_chart, booking_list, fmt_eur, fmt_int, fmt_pct, show_query
+from lib.ui import COLORS, bar_chart, booking_list, fmt_eur, fmt_int, fmt_pct, partial_note, show_query
 
 DIMENSIONS = {
     "Market segment": "market_segment",
@@ -19,6 +19,7 @@ st.title("Segmen Pasar")
 st.caption("Bandingkan volume, pembatalan, harga, dan revenue per segmen. Klik satu batang untuk melihat bookingnya.")
 
 f = current()
+partial_note(f)
 dim_label = st.radio("Kelompokkan menurut", list(DIMENSIONS), horizontal=True)
 field = DIMENSIONS[dim_label]
 body = queries.by_terms(query(f), field)
@@ -44,11 +45,14 @@ table = pd.DataFrame({
     "Booking": df["bookings"].map(fmt_int),
     "Cancel rate": df["cancel_rate"].map(fmt_pct),
     "Rata-rata ADR": df["avg_adr"].map(fmt_eur),
+    "ADR median (p25-p75)": [f"{fmt_eur(m)} ({p25:.0f}-{p75:.0f})" for m, p25, p75 in
+                             zip(df["adr_p50"], df["adr_p25"], df["adr_p75"])],
     "Estimasi revenue": df["revenue"].map(fmt_eur),
     "Porsi revenue": (df["revenue"] / total_revenue).map(fmt_pct),
     "Room nights": df["room_nights"].map(fmt_int),
 })
 st.dataframe(table, hide_index=True, use_container_width=True)
+st.caption("Cancel rate per kelompok dihitung di Elasticsearch (bucket_script); ADR median dan kuartil dari agregasi percentiles.")
 show_query(body)
 
 if clicked:

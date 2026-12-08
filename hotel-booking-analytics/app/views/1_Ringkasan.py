@@ -7,12 +7,13 @@ from common import config
 from lib import queries
 from lib.data import model_metadata, search
 from lib.filters import current, query
-from lib.ui import COLORS, LEGEND, fmt_eur, fmt_eur_short, fmt_int, fmt_pct, show_query
+from lib.ui import COLORS, LEGEND, fmt_eur, fmt_eur_short, fmt_int, fmt_pct, partial_note, show_query
 
 st.title("Ringkasan")
 st.caption("Performa booking secara singkat. Semua angka dihitung dengan agregasi Elasticsearch.")
 
 f = current()
+partial_note(f)
 body = queries.kpi(query(f))
 res = search(body)
 aggs = res["aggregations"]

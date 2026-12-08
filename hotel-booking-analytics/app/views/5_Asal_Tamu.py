@@ -6,12 +6,13 @@ import streamlit as st
 from lib import queries
 from lib.data import search
 from lib.filters import current, query
-from lib.ui import COLORS, LEGEND, bar_chart, booking_list, fmt_int, fmt_pct, show_query
+from lib.ui import COLORS, LEGEND, bar_chart, booking_list, fmt_int, fmt_pct, partial_note, show_query
 
 st.title("Asal Tamu")
 st.caption("Klik negara di peta atau di grafik top 10 (atau pilih di kotak) untuk melihat tren dan daftar bookingnya.")
 
 f = current()
+partial_note(f)
 body = queries.by_country(query(f))
 df = queries.buckets_frame(search(body)["aggregations"]["groups"]["buckets"])
 df = df[df["key"] != "Unknown"]
@@ -19,6 +20,9 @@ if df.empty:
     st.info("Tidak ada data untuk filter ini.")
     st.stop()
 
+count_body = {"size": 0, "query": query(f), "aggs": {"countries": {"cardinality": {"field": "country"}}}}
+n_countries = search(count_body)["aggregations"]["countries"]["value"]
+st.metric("Jumlah negara asal", fmt_int(n_countries), help="Agregasi cardinality di Elasticsearch (perkiraan HyperLogLog++)")
 metric = st.radio("Warna peta", ["Jumlah booking", "Cancellation rate"], horizontal=True)
 col = "bookings" if metric == "Jumlah booking" else "cancel_rate"
 map_df = df if col == "bookings" else df[df["labeled"] >= 30]  # rate of tiny countries is noise
@@ -62,7 +66,8 @@ show_query(body)
 choices = ["-"] + df.sort_values("bookings", ascending=False)["key"].tolist()
 picked = st.selectbox("Atau pilih negara", choices)
 map_point = (map_event or {}).get("selection", {}).get("points", [])
-country = (map_point[0].get("location") if map_point else None) or bar_clicked or (picked if picked != "-" else None)
+# An explicit choice in the box wins; otherwise the last clicked map country or bar.
+country = (picked if picked != "-" else None) or (map_point[0].get("location") if map_point else None) or bar_clicked
 
 if country:
     st.divider()
@@ -77,4 +82,5 @@ if country:
         fig.update_layout(title=f"Tren booking dari {country}", height=300, barmode="group",
                           margin=dict(l=10, r=10, t=70, b=10), legend=LEGEND)
         st.plotly_chart(fig, use_container_width=True)
+        show_query(trend_body)
     booking_list(cq, key=f"country_list_{country}", title=f"Booking dari {country}")

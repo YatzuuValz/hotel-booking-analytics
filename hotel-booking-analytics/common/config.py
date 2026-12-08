@@ -39,7 +39,8 @@ KAFKA_GROUP = _env("KAFKA_GROUP", "risk-scorer")
 # ETL
 DATA_PATH = _env("DATA_PATH", "data/hotel_bookings.csv")
 REPLAY_FRACTION = float(_env("REPLAY_FRACTION", "0.10"))
-FORCE_RELOAD = _env("FORCE_RELOAD", "0") == "1"
+FORCE_RELOAD = _env("FORCE_RELOAD", "0") == "1"    # rebuild the index (and retrain)
+FORCE_RETRAIN = _env("FORCE_RETRAIN", "0") == "1"  # retrain the model only
 
 # Streaming speed
 STREAM_DELAY_MIN = float(_env("STREAM_DELAY_MIN", "1"))
@@ -48,5 +49,5 @@ REPLAY_LIMIT = int(_env("REPLAY_LIMIT", "0"))  # 0 = send everything
 REPLAY_RESUME = _env("REPLAY_RESUME", "1") == "1"
 
 # Risk levels (starting points, checked on validation data by train_model.py)
-RISK_MEDIUM = float(_env("RISK_MEDIUM", "0.4"))
-RISK_HIGH = float(_env("RISK_HIGH", "0.7"))
+RISK_MEDIUM = float(_env("RISK_MEDIUM", "") or "0.4")  # empty value in compose = default
+RISK_HIGH = float(_env("RISK_HIGH", "") or "0.7")

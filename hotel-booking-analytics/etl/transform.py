@@ -28,7 +28,18 @@ ADR_MAX = 1000.0  # one booking has adr = 5400; anything above this is treated a
 # Known only after the booking is made. The producer never sends them,
 # and the model never uses them (data leakage).
 OUTCOME_COLUMNS = ["is_canceled", "reservation_status", "reservation_status_date"]
-POST_BOOKING_COLUMNS = OUTCOME_COLUMNS + ["assigned_room_type", "booking_changes"]
+# Also unknown at booking time: the room actually given, later changes, and parking
+# (recorded at check-in; no cancelled booking ever has it).
+POST_BOOKING_COLUMNS = OUTCOME_COLUMNS + ["assigned_room_type", "booking_changes", "required_car_parking_spaces"]
+
+# Every booking (batch row or Kafka message) must have these, otherwise it is rejected.
+REQUIRED_COLUMNS = [
+    "hotel", "lead_time", "arrival_date_year", "arrival_date_month", "arrival_date_week_number",
+    "arrival_date_day_of_month", "stays_in_weekend_nights", "stays_in_week_nights", "adults", "children",
+    "babies", "meal", "country", "market_segment", "distribution_channel", "is_repeated_guest",
+    "previous_cancellations", "previous_bookings_not_canceled", "reserved_room_type", "deposit_type",
+    "agent", "company", "days_in_waiting_list", "customer_type", "adr", "total_of_special_requests",
+]
 
 INT_COLUMNS = [
     "lead_time", "arrival_date_year", "arrival_date_week_number", "arrival_date_day_of_month",
@@ -80,7 +91,11 @@ def _month_number(value) -> int:
 
 
 def assign_booking_ids(raw: pd.DataFrame) -> pd.DataFrame:
-    """Stable id from the CSV row number: CH-000001 (City Hotel), RH-040060 (Resort Hotel)."""
+    """Stable id from the CSV row number (one counter for both hotels).
+
+    The CSV lists Resort Hotel first, so the ids are RH-000001 .. RH-040060 and then
+    CH-040061 .. CH-119390. Example: RH-000123, CH-064910.
+    """
     raw = raw.copy()
     prefix = np.where(raw["hotel"].astype(str).str.startswith("City"), "CH", "RH")
     raw["booking_id"] = [f"{p}-{i:06d}" for p, i in zip(prefix, range(1, len(raw) + 1))]
@@ -92,7 +107,11 @@ def transform(df: pd.DataFrame, drop_invalid: bool = True) -> pd.DataFrame:
 
     Works on the full CSV and on a one-row frame built from a Kafka message.
     Columns in POST_BOOKING_COLUMNS are optional (stream messages do not have them).
+    Raises ValueError when a required column is missing.
     """
+    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
+    if missing:
+        raise ValueError(f"kolom wajib tidak ada: {missing}")
     df = df.copy()
 
     # --- numbers -----------------------------------------------------------

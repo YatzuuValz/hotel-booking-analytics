@@ -1,9 +1,14 @@
-"""Train the cancellation model and save it to MinIO models/.
+"""Train the cancellation model and save it to the storage bucket models/.
 
-Run with:  python -m ml.train_model
+Run with:  python -m ml.train_model   (skips if a model exists; FORCE_RETRAIN=1 to retrain)
 
-* train      = oldest 80% of the historical part (by booking_date)
-* validation = newest 20% of the historical part -> pick the model, check risk thresholds
+Only outcomes that were already known at prediction time are used ("as-of" training):
+* pool       = historical bookings whose stay ended before the replay cut-off, so their
+               final status (cancelled / checked out / no-show) was known by then.
+               Selection is by departure date, which does not depend on the label.
+* train      = oldest 80% of the pool (by booking_date), keeping only stays that ended
+               before the first validation booking was made
+* validation = newest 20% of the pool -> pick the model, check risk thresholds
 * test       = the replay part (exactly the bookings the stream will send)
 
 Logistic Regression (baseline) and Random Forest are compared on validation ROC-AUC.
@@ -25,7 +30,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from common import config, storage
-from ml.features import CATEGORICAL, FEATURES, NUMERIC, feature_frame, risk_level
+from ml.features import CATEGORICAL, FEATURES, LEAKAGE_COLUMNS, NUMERIC, feature_frame, risk_level
 
 RANDOM_STATE = 42
 
@@ -44,7 +49,7 @@ def make_pipeline(kind: str) -> Pipeline:
     else:
         model = RandomForestClassifier(
             n_estimators=200, max_depth=20, min_samples_leaf=3,
-            n_jobs=-1, random_state=RANDOM_STATE,
+            n_jobs=2, random_state=RANDOM_STATE,  # 2 cores keeps memory use low on laptops
         )
     return Pipeline([("preprocess", pre), ("model", model)])
 
@@ -116,19 +121,28 @@ def main() -> None:
     started = time.time()
     s3 = storage.s3_client()
     storage.wait_for_s3(s3)
-    if storage.exists(s3, config.BUCKET_MODELS, config.MODEL_KEY) and not config.FORCE_RELOAD:
-        log("Model sudah ada di MinIO, training dilewati (set FORCE_RELOAD=1 untuk melatih ulang)")
+    retrain = config.FORCE_RELOAD or config.FORCE_RETRAIN
+    if storage.exists(s3, config.BUCKET_MODELS, config.MODEL_KEY) and not retrain:
+        log("Model sudah ada di storage, training dilewati (set FORCE_RETRAIN=1 untuk melatih ulang)")
         return
 
     historical = storage.get_parquet(s3, config.BUCKET_CLEAN, config.HISTORICAL_KEY)
     replay = storage.get_parquet(s3, config.BUCKET_CLEAN, config.REPLAY_KEY)
-    historical = historical.sort_values(["booking_date", "booking_id"]).reset_index(drop=True)
+    cutoff = replay["booking_date"].min()
 
-    cut = int(len(historical) * 0.8)
-    train, valid = historical.iloc[:cut], historical.iloc[cut:]
+    # As-of training: only stays that ended before the cut-off, so every label was known by then.
+    departure = historical["arrival_date"] + pd.to_timedelta(historical["total_nights"], unit="D")
+    pool = historical[departure < cutoff].sort_values(["booking_date", "booking_id"]).reset_index(drop=True)
+    pool_departure = pool["arrival_date"] + pd.to_timedelta(pool["total_nights"], unit="D")
+
+    cut = int(len(pool) * 0.8)
+    valid_start = pool.loc[cut, "booking_date"]
+    train = pool.iloc[:cut][pool_departure.iloc[:cut] < valid_start]
+    valid = pool.iloc[cut:]
     X_train, y_train = feature_frame(train), train["is_canceled"].astype(int).to_numpy()
     X_valid, y_valid = feature_frame(valid), valid["is_canceled"].astype(int).to_numpy()
-    log(f"Train {len(train)}, validasi {len(valid)}, test (replay) {len(replay)}")
+    log(f"Cut-off {cutoff.date()}: pool {len(pool)} dari {len(historical)} historis, "
+        f"train {len(train)}, validasi {len(valid)} (mulai {valid_start.date()}), test (replay) {len(replay)}")
 
     candidates = {}
     for kind in ("logistic_regression", "random_forest"):
@@ -144,7 +158,7 @@ def main() -> None:
     medium, high = config.RISK_MEDIUM, config.RISK_HIGH
     bands_valid = band_table(y_valid, candidates[best]["scores"], medium, high)
 
-    final = make_pipeline(best).fit(feature_frame(historical), historical["is_canceled"].astype(int))
+    final = make_pipeline(best).fit(feature_frame(pool), pool["is_canceled"].astype(int))
     test_scores = final.predict_proba(feature_frame(replay))[:, 1]
     y_test = replay["is_canceled"].astype(int).to_numpy()
 
@@ -154,11 +168,13 @@ def main() -> None:
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "model_type": best,
         "features": FEATURES,
-        "excluded_for_leakage": ["is_canceled", "reservation_status", "reservation_status_date",
-                                 "assigned_room_type", "booking_changes"],
+        "excluded_for_leakage": LEAKAGE_COLUMNS,
+        "training_rule": "as-of: hanya booking yang menginapnya selesai sebelum cut-off",
+        "cutoff_booking_date": str(cutoff.date()),
+        "validation_start_booking_date": str(valid_start.date()),
         "thresholds": {"medium": medium, "high": high},
-        "rows": {"train": len(train), "validation": len(valid), "historical_total": len(historical),
-                 "test_replay": len(replay)},
+        "rows": {"train": len(train), "validation": len(valid), "training_pool": len(pool),
+                 "historical_total": len(historical), "test_replay": len(replay)},
         "validation": {k: v["metrics"] for k, v in candidates.items()},
         "risk_bands_validation": bands_valid,
         "test_replay": evaluate(y_test, test_scores),
@@ -168,8 +184,9 @@ def main() -> None:
 
     buf = io.BytesIO()
     joblib.dump(final, buf, compress=3)
-    storage.put_bytes(s3, config.BUCKET_MODELS, config.MODEL_KEY, buf.getvalue())
+    # Metadata first: the consumer waits for the model file, then reads the metadata.
     storage.put_json(s3, config.BUCKET_MODELS, config.MODEL_META_KEY, metadata)
+    storage.put_bytes(s3, config.BUCKET_MODELS, config.MODEL_KEY, buf.getvalue())
     t = metadata["test_replay"]
     log(f"Test replay: ROC-AUC {t['roc_auc']}, precision {t['precision']}, recall {t['recall']}, "
         f"precision@10% {t['precision_at_10pct']}")

@@ -57,7 +57,8 @@ def render_sidebar() -> Filters:
             "Sumber data", opts["sources"], format_func=lambda s: SOURCE_LABELS.get(s, s),
             placeholder="Historis + stream", key="f_sources",
         )
-        st.caption("Kosong = semua. Filter berlaku di semua halaman.")
+        st.caption("Kosong = semua. Berlaku di halaman Ringkasan sampai Cari Booking; Live Monitor hanya memakai "
+                   "tipe hotel dan segmen; Info Model tidak memakai filter.")
     date_from, date_to = (dates[0], dates[1]) if isinstance(dates, (tuple, list)) and len(dates) == 2 else (None, None)
     filters = Filters(hotels, segments, sources, date_from, date_to)
     st.session_state["filters"] = filters

@@ -1,7 +1,8 @@
 """Model features, shared by train_model.py and the stream consumer.
 
 Only information known when the booking is made. Never used (data leakage):
-is_canceled, reservation_status, reservation_status_date, assigned_room_type, booking_changes.
+is_canceled, reservation_status, reservation_status_date, assigned_room_type, booking_changes,
+and required_car_parking_spaces (recorded at check-in: 0 of 7,416 bookings with parking were cancelled).
 """
 import pandas as pd
 
@@ -12,7 +13,11 @@ CATEGORICAL = [
 NUMERIC = [
     "lead_time", "arrival_week", "total_nights", "adults", "children", "babies",
     "is_repeated_guest", "previous_cancellations", "previous_bookings_not_canceled", "adr",
-    "days_in_waiting_list", "required_car_parking_spaces", "total_of_special_requests",
+    "days_in_waiting_list", "total_of_special_requests",
+]
+LEAKAGE_COLUMNS = [
+    "is_canceled", "reservation_status", "reservation_status_date", "assigned_room_type",
+    "booking_changes", "required_car_parking_spaces",
 ]
 FEATURES = CATEGORICAL + NUMERIC
 

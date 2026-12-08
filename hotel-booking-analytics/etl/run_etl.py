@@ -1,7 +1,14 @@
-"""Batch path: CSV -> MinIO raw/ -> transform -> MinIO clean/ -> Elasticsearch.
+"""Batch path: CSV -> storage raw/ -> transform -> storage clean/ -> Elasticsearch.
 
 Run with:  python -m etl.run_etl
 Skips the load if the index already holds historical data, unless FORCE_RELOAD=1.
+
+Elasticsearch layout (zero-downtime reload):
+* index template  hotel-bookings-template  -> settings + strict mapping for hotel-bookings*
+* concrete index  hotel-bookings-<version>  (one per load)
+* alias           hotel-bookings           -> what the dashboard, producer and consumer use
+A reload builds a new index, copies the stream documents across with _reindex, then moves
+the alias in one atomic _aliases call, so the dashboard never sees an empty index.
 """
 import io
 import sys
@@ -16,7 +23,7 @@ from common import config, storage
 from common.es import document_fields, es_client, load_index_definition, wait_for_es
 from etl.transform import POST_BOOKING_COLUMNS, assign_booking_ids, to_documents, transform
 
-RAW_COLUMNS_FOR_STREAM_DROP = POST_BOOKING_COLUMNS
+TEMPLATE_NAME = f"{config.ES_INDEX}-template"
 
 
 def log(msg: str) -> None:
@@ -34,6 +41,8 @@ def split_by_booking_date(clean: pd.DataFrame, replay_fraction: float):
 
     The cut is on a whole date so one day is never split across both parts.
     """
+    if not 0 < replay_fraction < 1:
+        raise ValueError(f"REPLAY_FRACTION harus di antara 0 dan 1, bukan {replay_fraction}")
     ordered = clean.sort_values(["booking_date", "booking_id"]).reset_index(drop=True)
     cut_index = int(len(ordered) * (1 - replay_fraction))
     cutoff = ordered.loc[cut_index, "booking_date"]
@@ -42,37 +51,66 @@ def split_by_booking_date(clean: pd.DataFrame, replay_fraction: float):
     return historical, replay, cutoff
 
 
-def create_index(es, force: bool) -> None:
-    if es.indices.exists(index=config.ES_INDEX):
-        if not force:
-            return
-        log(f"Membuat ulang index {config.ES_INDEX}")
-        es.indices.delete(index=config.ES_INDEX)
+def put_template(es) -> None:
+    """Every index named hotel-bookings or hotel-bookings-* gets the strict mapping,
+    even one Elasticsearch auto-creates by accident."""
     definition = load_index_definition()
-    es.indices.create(
-        index=config.ES_INDEX,
-        settings=definition["settings"],
-        mappings=definition["mappings"],
+    es.indices.put_index_template(
+        name=TEMPLATE_NAME,
+        index_patterns=[config.ES_INDEX, f"{config.ES_INDEX}-*"],
+        priority=100,
+        template={"settings": definition["settings"], "mappings": definition["mappings"]},
     )
-    log(f"Index {config.ES_INDEX} dibuat dengan mapping eksplisit")
 
 
-def bulk_load(es, docs) -> int:
+def current_indices(es) -> tuple[list[str], bool]:
+    """Indices behind the alias now, and whether 'hotel-bookings' is a plain index (old layout)."""
+    if es.indices.exists_alias(name=config.ES_INDEX):
+        return list(es.indices.get_alias(name=config.ES_INDEX).body.keys()), False
+    if es.indices.exists(index=config.ES_INDEX):
+        return [config.ES_INDEX], True
+    return [], False
+
+
+def bulk_load(es, index: str, docs) -> int:
     # Faster bulk indexing: no refresh while loading, then back to near real-time (1s).
-    es.indices.put_settings(index=config.ES_INDEX, settings={"index": {"refresh_interval": "-1"}})
+    es.indices.put_settings(index=index, settings={"index": {"refresh_interval": "-1"}})
     try:
         ok, errors = helpers.bulk(
             es.options(request_timeout=120),
-            ({"_index": config.ES_INDEX, "_id": d["booking_id"], "_source": d} for d in docs),
+            ({"_index": index, "_id": d["booking_id"], "_source": d} for d in docs),
             chunk_size=2000,
             raise_on_error=False,
         )
-        if errors:
-            log(f"{len(errors)} dokumen gagal, contoh: {errors[:2]}")
     finally:
-        es.indices.put_settings(index=config.ES_INDEX, settings={"index": {"refresh_interval": "1s"}})
-        es.indices.refresh(index=config.ES_INDEX)
+        es.indices.put_settings(index=index, settings={"index": {"refresh_interval": "1s"}})
+        es.indices.refresh(index=index)
+    if errors:
+        raise RuntimeError(f"{len(errors)} dokumen gagal dimuat, contoh: {errors[:2]}")
     return ok
+
+
+def switch_alias(es, new_index: str, old: list[str], legacy: bool) -> int:
+    """Copy stream documents into the new index, then point the alias at it."""
+    copied = 0
+    for index in old:
+        res = es.options(request_timeout=600).reindex(
+            source={"index": index, "query": {"term": {"source": "stream"}}},
+            dest={"index": new_index},
+            refresh=True,
+            wait_for_completion=True,
+        )
+        copied += res["created"] + res["updated"]
+    if legacy:  # an index can't share its name with an alias: remove the old plain index first
+        es.indices.delete(index=config.ES_INDEX)
+        es.indices.put_alias(index=new_index, name=config.ES_INDEX, is_write_index=True)
+    else:
+        actions = [{"remove": {"index": i, "alias": config.ES_INDEX}} for i in old]
+        actions.append({"add": {"index": new_index, "alias": config.ES_INDEX, "is_write_index": True}})
+        es.indices.update_aliases(actions=actions)  # atomic
+        for index in old:
+            es.indices.delete(index=index)
+    return copied
 
 
 def main() -> None:
@@ -84,6 +122,7 @@ def main() -> None:
 
     es = es_client()
     wait_for_es(es)
+    put_template(es)
 
     existing = historical_count(es)
     if existing and not config.FORCE_RELOAD:
@@ -94,8 +133,7 @@ def main() -> None:
     data_path = Path(config.DATA_PATH)
     if not storage.exists(s3, config.BUCKET_RAW, config.RAW_KEY) or config.FORCE_RELOAD:
         if not data_path.exists():
-            log(f"File {data_path} tidak ditemukan. Download hotel_bookings.csv dari Kaggle "
-                "dan taruh di folder data/ (lihat README).")
+            log(f"File {data_path} tidak ditemukan. Taruh hotel_bookings.csv di folder data/ (lihat README).")
             sys.exit(1)
         storage.put_bytes(s3, config.BUCKET_RAW, config.RAW_KEY, data_path.read_bytes())
         log(f"Upload {data_path.name} ke bucket {config.BUCKET_RAW}/")
@@ -114,15 +152,27 @@ def main() -> None:
 
     # What the producer will send: raw columns known at booking time, in booking order.
     queue = raw.set_index("booking_id").loc[replay["booking_id"]].reset_index()
-    queue = queue.drop(columns=[c for c in RAW_COLUMNS_FOR_STREAM_DROP if c in queue.columns])
+    queue = queue.drop(columns=[c for c in POST_BOOKING_COLUMNS if c in queue.columns])
     storage.put_parquet(s3, config.BUCKET_CLEAN, config.REPLAY_QUEUE_KEY, queue)
     log(f"Data bersih disimpan di bucket {config.BUCKET_CLEAN}/ (Parquet)")
 
-    # ---- Load: bulk into Elasticsearch --------------------------------------------
-    create_index(es, force=True)  # only reached when there is no historical data or FORCE_RELOAD=1
-    historical = historical.assign(source="historical")
-    loaded = bulk_load(es, to_documents(historical, document_fields()))
-    log(f"{loaded} dokumen dimuat ke index {config.ES_INDEX}")
+    # ---- Load: new versioned index, bulk, then move the alias ----------------------
+    version = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    new_index = f"{config.ES_INDEX}-{version}"
+    old, legacy = current_indices(es)
+    es.indices.create(index=new_index)  # settings + mapping come from the index template
+    # _meta travels with the mapping: the dashboard reads the cut-off date from here.
+    es.indices.put_mapping(index=new_index, meta={
+        "cutoff_booking_date": str(cutoff.date()), "etl_version": version, "source_file": config.RAW_KEY,
+    })
+    try:
+        loaded = bulk_load(es, new_index, to_documents(historical.assign(source="historical"), document_fields()))
+    except Exception:
+        es.indices.delete(index=new_index)  # the alias still points at the old, complete index
+        raise
+    log(f"{loaded} dokumen dimuat ke index {new_index}")
+    copied = switch_alias(es, new_index, old, legacy)
+    log(f"Alias {config.ES_INDEX} -> {new_index}" + (f" ({copied} dokumen stream disalin dengan _reindex)" if old else ""))
 
     storage.put_json(s3, config.BUCKET_CLEAN, config.ETL_SUMMARY_KEY, {
         "finished_at": datetime.now(timezone.utc).isoformat(),
@@ -132,7 +182,9 @@ def main() -> None:
         "historical_rows": len(historical),
         "replay_rows": len(replay),
         "cutoff_booking_date": str(cutoff.date()),
+        "index": new_index,
         "indexed_documents": loaded,
+        "stream_documents_copied": copied,
         "seconds": round(time.time() - started, 1),
     })
     log(f"Selesai dalam {time.time() - started:.0f} detik")
