@@ -1,0 +1,80 @@
+"""Halaman 5 - Asal Tamu: peta dunia jumlah booking dan cancellation rate per negara."""
+import numpy as np
+import plotly.graph_objects as go
+import streamlit as st
+
+from lib import queries
+from lib.data import search
+from lib.filters import current, query
+from lib.ui import COLORS, LEGEND, bar_chart, booking_list, fmt_int, fmt_pct, show_query
+
+st.title("Asal Tamu")
+st.caption("Klik negara di peta atau di grafik top 10 (atau pilih di kotak) untuk melihat tren dan daftar bookingnya.")
+
+f = current()
+body = queries.by_country(query(f))
+df = queries.buckets_frame(search(body)["aggregations"]["groups"]["buckets"])
+df = df[df["key"] != "Unknown"]
+if df.empty:
+    st.info("Tidak ada data untuk filter ini.")
+    st.stop()
+
+metric = st.radio("Warna peta", ["Jumlah booking", "Cancellation rate"], horizontal=True)
+col = "bookings" if metric == "Jumlah booking" else "cancel_rate"
+map_df = df if col == "bookings" else df[df["labeled"] >= 30]  # rate of tiny countries is noise
+if col == "bookings":
+    # Portugal alone has ~45% of bookings, so a log scale keeps the other countries visible.
+    ticks = [10 ** i for i in range(0, 6) if 10 ** i <= map_df["bookings"].max() * 10]
+    trace = go.Choropleth(
+        locations=map_df["key"], z=np.log10(map_df["bookings"]), customdata=map_df["bookings"],
+        colorscale="Blues", colorbar=dict(title="Booking", tickvals=np.log10(ticks), ticktext=[fmt_int(t) for t in ticks]),
+        hovertemplate="%{location}: %{customdata:,} booking<extra></extra>",
+    )
+else:
+    trace = go.Choropleth(
+        locations=map_df["key"], z=map_df["cancel_rate"], customdata=map_df["bookings"], colorscale="Reds",
+        colorbar=dict(title="Cancel rate", tickformat=".0%"),
+        hovertemplate="%{location}: %{z:.1%} dari %{customdata:,} booking<extra></extra>",
+    )
+trace.update(locationmode="ISO-3", marker_line_color="#555", marker_line_width=0.4)
+fig = go.Figure(trace)
+fig.update_layout(height=430, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)",
+                  geo=dict(showframe=False, projection_type="natural earth", bgcolor="rgba(0,0,0,0)",
+                           showland=True, landcolor="#3a3f4b", showcountries=True, countrycolor="#555",
+                           showcoastlines=False))
+map_event = st.plotly_chart(fig, use_container_width=True, key="country_map", on_select="rerun",
+                            selection_mode="points")
+if col == "cancel_rate":
+    st.caption("Cancellation rate hanya untuk negara dengan minimal 30 booking historis.")
+
+top = df.sort_values("bookings", ascending=False).head(10)
+c1, c2 = st.columns([3, 2])
+with c1:
+    bar_clicked = bar_chart(top, [("bookings", "Booking", COLORS["bookings"])], key="country_top",
+                            title="Top 10 negara asal tamu", horizontal=True, height=380)
+with c2:
+    st.markdown("##### Top 10")
+    st.dataframe(top.assign(**{
+        "Negara": top["key"], "Booking": top["bookings"].map(fmt_int), "Cancel rate": top["cancel_rate"].map(fmt_pct),
+    })[["Negara", "Booking", "Cancel rate"]], hide_index=True, use_container_width=True)
+show_query(body)
+
+choices = ["-"] + df.sort_values("bookings", ascending=False)["key"].tolist()
+picked = st.selectbox("Atau pilih negara", choices)
+map_point = (map_event or {}).get("selection", {}).get("points", [])
+country = (map_point[0].get("location") if map_point else None) or bar_clicked or (picked if picked != "-" else None)
+
+if country:
+    st.divider()
+    st.subheader(f"Negara: {country}")
+    cq = query(f, [{"term": {"country": country}}])
+    trend_body = queries.monthly(cq)
+    trend = queries.buckets_frame(search(trend_body)["aggregations"]["per_month"]["buckets"])
+    if not trend.empty:
+        fig = go.Figure()
+        fig.add_bar(x=trend["label"], y=trend["bookings"], name="Booking", marker_color=COLORS["bookings"])
+        fig.add_bar(x=trend["label"], y=trend["canceled"], name="Batal", marker_color=COLORS["canceled"])
+        fig.update_layout(title=f"Tren booking dari {country}", height=300, barmode="group",
+                          margin=dict(l=10, r=10, t=70, b=10), legend=LEGEND)
+        st.plotly_chart(fig, use_container_width=True)
+    booking_list(cq, key=f"country_list_{country}", title=f"Booking dari {country}")
