@@ -28,7 +28,7 @@ Syarat dari dosen:
 
 Semua deliverable dikumpulkan di SCELE dalam satu file zip.
 
-Contoh project di PDF dosen adalah sistem analitik universitas dari data LMS: ETL ke MongoDB, lalu dashboard dengan filter, klik chart untuk melihat detail, dan drill-down. Komponen contohnya Python (Pandas, Dask) untuk ETL, MinIO untuk staging, Airflow untuk orkestrasi, dan Docker Compose untuk kontainer. Project kita mengikuti pola yang sama.
+Contoh project di PDF dosen adalah sistem analitik universitas dari data LMS: ETL ke MongoDB, lalu dashboard dengan filter, klik chart untuk melihat detail, dan drill-down. Komponen contohnya Python (Pandas, Dask) untuk ETL, MinIO untuk staging, MongoDB / ElasticSearch / HBase sebagai database NoSQL, GoLang dan Vue 3 / React.js untuk aplikasi, Airflow untuk orkestrasi, dan Docker Compose untuk kontainer. Project kita mengikuti pola yang sama.
 
 Topik yang sudah diambil kelompok lain, jadi jangan dibuat mirip: monitoring berita, statistik saham/currency, telemetri F1, kualitas udara Jabodetabek, penjualan e-commerce (TiDB), pasar crypto Binance, hotspot kebakaran hutan, harga pangan, dan peta gempa BMKG. Hampir semuanya memakai MongoDB, dan belum ada yang memakai Elasticsearch.
 
@@ -530,5 +530,5 @@ Perubahan dari rencana awal (versi PDF 6 Nov 2026). Isi di atas sudah memakai ve
 | 9 Des 2026 | Docker | 8 service (tambah `outcomes`), `restart: unless-stopped` untuk service yang harus hidup | 7 service tanpa restart policy | Stack kembali sendiri setelah Docker Desktop di-restart |
 | 9 Des 2026 | Dashboard | Folder `app/views/`; catatan dan arsiran data parsial 2017; `bucket_script`, `percentiles`, `cardinality`, `significant_terms`; download CSV lewat PIT + `search_after`; evaluasi langsung di Info Model | `app/pages/`; download CSV maksimal 10.000 baris | Data 2017 terlihat lebih batal dari kenyataan; menambah fitur Elasticsearch yang bisa didemokan |
 | 9 Des 2026 | Booking ID | Contoh `RH-000123`, `CH-064910`; City Hotel mulai `CH-040061` | Contoh `CH-000001`, `CH-000123` | ID diambil dari nomor baris CSV global, dan CSV dimulai dengan Resort Hotel |
-| 9 Des 2026 | Deck | Slide 4 sampai 10 belum disesuaikan | | Slide 4: MinIO, "tanggal kedatangan", sumber ES ditulis dari dokumen dosen. Slide 5: `B-000123`, `room_nights`, "tinggi" huruf kecil. Slide 6: hanya LR dengan 4 fitur. Slide 7 sampai 10: 6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO |
-| 9 Des 2026 | Deck | Ditambah slide 11 sampai 13 "Pembaruan": tabel perubahan + alasan, perbaikan model, fitur baru; slide 1 sampai 10 tetap | 10 slide versi pengajuan | Perubahan dijelaskan terbuka tanpa menghapus rancangan yang diajukan; termasuk koreksi sumber slide 4 (contoh dosen memakai MongoDB) |
+| 9 Des 2026 | Deck | Slide 4 sampai 10 belum disesuaikan | | Slide 4: MinIO, "tanggal kedatangan". Slide 5: `B-000123`, `room_nights`, "tinggi" huruf kecil. Slide 6: hanya LR dengan 4 fitur. Slide 7 sampai 10: 6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO |
+| 9 Des 2026 | Deck | Ditambah slide 11 sampai 13 "Pembaruan": tabel perubahan + alasan, perbaikan model, fitur baru; slide 1 sampai 10 tetap | 10 slide versi pengajuan | Perubahan dijelaskan terbuka tanpa menghapus rancangan yang diajukan; |

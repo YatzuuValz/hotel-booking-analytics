@@ -45,7 +45,7 @@ docker compose restart producer                                     # putar ulan
 - Belum: uji di laptop lain, laporan PDF, slide presentasi PDF, video demo.
 - Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
-  "menurut tanggal kedatangan", sumber Elasticsearch), slide 5 (contoh `B-000123`, `room_nights`), slide 6
+  "menurut tanggal kedatangan"), slide 5 (contoh `B-000123`, `room_nights`), slide 6
   (hanya Logistic Regression 4 fitur), slide 7 sampai 10 (6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO).
 
 ## Catatan untuk reviewer (manusia atau AI)
