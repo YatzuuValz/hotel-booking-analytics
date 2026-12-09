@@ -48,7 +48,7 @@ docker compose restart producer                                     # putar ulan
   yang butuh internet, port yang terbuka ke jaringan, dan consumer yang bisa macet karena pesan rusak.
   Naskah demo: [hotel-booking-analytics/DEMO.md](hotel-booking-analytics/DEMO.md).
 - 9 Des 2026: laporan selesai, [Laporan_Hotel_Booking_Analytics.pdf](Laporan_Hotel_Booking_Analytics.pdf)
-  (versi Word untuk diedit: `Laporan_Hotel_Booking_Analytics.docx`). NPM Fattan dan Auriel di sampul masih kosong.
+  (versi Word untuk diedit: `Laporan_Hotel_Booking_Analytics.docx`).
 - Belum: uji di laptop anggota lain, slide presentasi PDF, video demo.
 - Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
