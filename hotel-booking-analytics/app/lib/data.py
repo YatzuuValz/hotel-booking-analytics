@@ -72,9 +72,14 @@ def cutoff_date() -> date | None:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
+def _model_metadata() -> dict:
+    # raises while the model is still being trained; st.cache_data never caches an exception
+    return storage.get_json(storage.s3_client(), config.BUCKET_MODELS, config.MODEL_META_KEY)
+
+
 def model_metadata() -> dict | None:
+    """Model metadata from storage, cached 5 minutes once it exists (a miss is not cached)."""
     try:
-        s3 = storage.s3_client()
-        return storage.get_json(s3, config.BUCKET_MODELS, config.MODEL_META_KEY)
+        return _model_metadata()
     except Exception:
         return None

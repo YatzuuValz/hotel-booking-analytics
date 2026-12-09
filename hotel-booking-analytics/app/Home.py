@@ -50,4 +50,8 @@ render_sidebar()
 # Remember the previous page (Live Monitor un-pauses when you come back to it).
 st.session_state["_prev_page"] = st.session_state.get("_cur_page")
 st.session_state["_cur_page"] = nav.title
+if st.session_state["_prev_page"] != nav.title:
+    # A page always opens fresh: no chart click or open booking detail left from an earlier visit.
+    for k in [k for k in st.session_state if str(k).endswith(("_pick", "_detail"))]:
+        del st.session_state[k]
 nav.run()

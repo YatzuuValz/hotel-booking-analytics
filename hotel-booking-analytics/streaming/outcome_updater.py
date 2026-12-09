@@ -44,10 +44,17 @@ def load_outcomes(s3) -> dict[str, dict]:
     return {d.pop("booking_id"): d for d in docs}
 
 
-def replay_clock(es) -> str | None:
-    """Newest booking_date the stream has reached (the simulated 'today')."""
+def replay_clock(es, replay_size: int) -> str | None:
+    """Newest booking_date the stream has reached (the simulated 'today').
+
+    Once every replay booking has been streamed, time runs on past the last booking
+    date, so the remaining outcomes (check-outs in the weeks after it) are recorded too.
+    """
     res = es.search(index=config.ES_INDEX, size=0, query={"term": {"source": "stream"}},
-                    aggs={"now": {"max": {"field": "booking_date", "format": "yyyy-MM-dd"}}})
+                    aggs={"now": {"max": {"field": "booking_date", "format": "yyyy-MM-dd"}}},
+                    track_total_hits=True)
+    if res["hits"]["total"]["value"] >= replay_size:
+        return "9999-12-31"
     return res["aggregations"]["now"].get("value_as_string")
 
 
@@ -87,7 +94,7 @@ def main() -> None:
     once = "--all" in sys.argv
     log(f"{len(outcomes)} status akhir siap; " + ("mode --all" if once else f"cek tiap {INTERVAL:.0f} detik"))
     while True:
-        clock = "9999-12-31" if once else replay_clock(es)
+        clock = "9999-12-31" if once else replay_clock(es, len(outcomes))
         if clock:
             updated, conflicts = record_outcomes(es, outcomes, clock)
             if updated or conflicts:

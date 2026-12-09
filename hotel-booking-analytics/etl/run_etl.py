@@ -13,7 +13,7 @@ the alias in one atomic _aliases call, so the dashboard never sees an empty inde
 import io
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -90,18 +90,32 @@ def bulk_load(es, index: str, docs) -> int:
     return ok
 
 
+def copy_stream_docs(es, source: str, dest: str, since: str | None = None) -> int:
+    """_reindex the stream documents of one index into another (only missing ones if since is set)."""
+    query = {"bool": {"filter": [{"term": {"source": "stream"}}]
+                      + ([{"range": {"ingested_at": {"gte": since}}}] if since else [])}}
+    res = es.options(request_timeout=600).reindex(
+        source={"index": source, "query": query},
+        # catch-up pass: create only, never overwrite a document the new index already has
+        dest={"index": dest, **({"op_type": "create"} if since else {})},
+        conflicts="proceed" if since else "abort",
+        refresh=True,
+        wait_for_completion=True,
+    )
+    return res["created"] + res["updated"]
+
+
 def switch_alias(es, new_index: str, old: list[str], legacy: bool) -> int:
-    """Copy stream documents into the new index, then point the alias at it."""
-    copied = 0
-    for index in old:
-        res = es.options(request_timeout=600).reindex(
-            source={"index": index, "query": {"term": {"source": "stream"}}},
-            dest={"index": new_index},
-            refresh=True,
-            wait_for_completion=True,
-        )
-        copied += res["created"] + res["updated"]
+    """Copy stream documents into the new index, then point the alias at it.
+
+    The consumer keeps writing through the alias (into the old index) until the swap, so
+    after the swap a second, create-only pass copies what arrived in the meantime.
+    """
+    started = (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat(timespec="seconds")
+    copied = sum(copy_stream_docs(es, index, new_index) for index in old)
     if legacy:  # an index can't share its name with an alias: remove the old plain index first
+        es.indices.refresh(index=config.ES_INDEX)
+        copied += copy_stream_docs(es, config.ES_INDEX, new_index, since=started)
         es.indices.delete(index=config.ES_INDEX)
         es.indices.put_alias(index=new_index, name=config.ES_INDEX, is_write_index=True)
     else:
@@ -109,8 +123,18 @@ def switch_alias(es, new_index: str, old: list[str], legacy: bool) -> int:
         actions.append({"add": {"index": new_index, "alias": config.ES_INDEX, "is_write_index": True}})
         es.indices.update_aliases(actions=actions)  # atomic
         for index in old:
+            es.indices.refresh(index=index)
+            copied += copy_stream_docs(es, index, new_index, since=started)
             es.indices.delete(index=index)
     return copied
+
+
+def remove_orphans(es, keep: list[str]) -> None:
+    """Delete hotel-bookings-* indices left behind by an interrupted earlier load."""
+    for index in es.indices.get(index=f"{config.ES_INDEX}-*").body:
+        if index not in keep:
+            es.indices.delete(index=index)
+            log(f"Index sisa {index} (tidak di belakang alias) dihapus")
 
 
 def main() -> None:
@@ -160,6 +184,7 @@ def main() -> None:
     version = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     new_index = f"{config.ES_INDEX}-{version}"
     old, legacy = current_indices(es)
+    remove_orphans(es, keep=old)
     es.indices.create(index=new_index)  # settings + mapping come from the index template
     # _meta travels with the mapping: the dashboard reads the cut-off date from here.
     es.indices.put_mapping(index=new_index, meta={

@@ -4,9 +4,11 @@ Every booking gets risk_score (0-1), risk_level (Rendah/Sedang/Tinggi) and
 ingested_at, and is indexed with source = "stream". The booking_id is the
 document _id, so a message read twice overwrites instead of duplicating.
 
-* A message that cannot be parsed or scored goes to the dead-letter topic
-  (new-bookings-dlq) and is skipped, so one bad message never blocks the stream.
-* If Elasticsearch is unreachable the same message is retried (offset not committed).
+* A message that cannot be parsed, scored or indexed (no booking_id, value out of range,
+  Elasticsearch answers 4xx) goes to the dead-letter topic (new-bookings-dlq) and is
+  skipped, so one bad message never blocks the stream.
+* If Elasticsearch is unreachable, overloaded (429) or failing (5xx) the same message is
+  retried (offset not committed).
 * The model is reloaded automatically when a new version appears in storage.
 
 Run with:  python -m streaming.consumer
@@ -22,6 +24,7 @@ from datetime import datetime, timezone
 import joblib
 import pandas as pd
 from confluent_kafka import Consumer, KafkaError, Producer
+from elasticsearch import ApiError
 
 from common import config, storage
 from common.es import document_fields, es_client, wait_for_es
@@ -31,6 +34,7 @@ from streaming.kafka_utils import ensure_topic, wait_for_kafka
 
 DLQ_TOPIC = f"{config.KAFKA_TOPIC}-dlq"
 MODEL_CHECK_SECONDS = 60
+RETRY_STATUS = {429, 500, 502, 503, 504}  # worth waiting for; any other error means a bad document
 
 
 def log(msg: str) -> None:
@@ -50,7 +54,8 @@ class ModelHolder:
         if not force and time.time() - self.checked < MODEL_CHECK_SECONDS:
             return
         self.checked = time.time()
-        storage.wait_for_object(self.s3, config.BUCKET_MODELS, config.MODEL_KEY)
+        # training writes the model first and the metadata last, so wait for the metadata
+        storage.wait_for_object(self.s3, config.BUCKET_MODELS, config.MODEL_META_KEY)
         meta = storage.get_json(self.s3, config.BUCKET_MODELS, config.MODEL_META_KEY)
         if meta["version"] == self.version:
             return
@@ -64,6 +69,9 @@ class ModelHolder:
 
 
 def score_booking(raw: dict, holder: ModelHolder) -> dict | None:
+    booking_id = raw.get("booking_id") if isinstance(raw, dict) else None
+    if not isinstance(booking_id, str) or not booking_id.strip():
+        raise ValueError("booking_id kosong atau tidak ada")
     df = transform(pd.DataFrame([raw]))
     if df.empty:  # invalid booking (0 guests, negative adr, ...): same rule as the batch path
         return None
@@ -82,13 +90,19 @@ def score_booking(raw: dict, holder: ModelHolder) -> dict | None:
 
 
 def index_with_retry(es, doc: dict) -> None:
+    """Index one document. Waits while Elasticsearch is down; raises ValueError if ES rejects it."""
     while True:
         try:
             es.index(index=config.ES_INDEX, id=doc["booking_id"], document=doc)
             return
-        except Exception as exc:  # ES down or restarting: keep the message, try again
-            log(f"Gagal menulis {doc['booking_id']} ke Elasticsearch ({exc.__class__.__name__}), coba lagi 5 dtk")
-            time.sleep(5)
+        except ApiError as exc:
+            if exc.meta.status not in RETRY_STATUS:  # e.g. 400 mapper_parsing_exception: retrying won't help
+                raise ValueError(f"Elasticsearch menolak dokumen (HTTP {exc.meta.status}): {str(exc)[:300]}") from exc
+            reason = f"HTTP {exc.meta.status}"
+        except Exception as exc:  # connection refused / timeout: ES down or restarting
+            reason = exc.__class__.__name__
+        log(f"Gagal menulis {doc['booking_id']} ke Elasticsearch ({reason}), coba lagi 5 dtk")
+        time.sleep(5)
 
 
 def main() -> None:
@@ -127,6 +141,8 @@ def main() -> None:
             try:
                 raw = json.loads(msg.value())
                 doc = score_booking(raw, holder)
+                if doc is not None:
+                    index_with_retry(es, doc)
             except Exception as exc:  # bad message: park it, never block the stream
                 log(f"Pesan offset {msg.offset()} rusak ({exc}), dikirim ke {DLQ_TOPIC}")
                 dlq.produce(DLQ_TOPIC, key=msg.key(), value=msg.value(),
@@ -137,7 +153,6 @@ def main() -> None:
             if doc is None:
                 log(f"{raw.get('booking_id')} tidak valid, dilewati")
             else:
-                index_with_retry(es, doc)
                 processed += 1
                 if doc["risk_level"] == "Tinggi" or processed % 25 == 0:
                     log(f"{doc['booking_id']} skor {doc['risk_score']:.2f} -> {doc['risk_level']}")

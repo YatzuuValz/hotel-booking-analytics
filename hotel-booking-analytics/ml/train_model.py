@@ -122,7 +122,7 @@ def main() -> None:
     s3 = storage.s3_client()
     storage.wait_for_s3(s3)
     retrain = config.FORCE_RELOAD or config.FORCE_RETRAIN
-    if storage.exists(s3, config.BUCKET_MODELS, config.MODEL_KEY) and not retrain:
+    if storage.exists(s3, config.BUCKET_MODELS, config.MODEL_META_KEY) and not retrain:
         log("Model sudah ada di storage, training dilewati (set FORCE_RETRAIN=1 untuk melatih ulang)")
         return
 
@@ -184,9 +184,10 @@ def main() -> None:
 
     buf = io.BytesIO()
     joblib.dump(final, buf, compress=3)
-    # Metadata first: the consumer waits for the model file, then reads the metadata.
-    storage.put_json(s3, config.BUCKET_MODELS, config.MODEL_META_KEY, metadata)
+    # Model first, metadata last: the consumer reloads when the metadata version changes,
+    # so by then the new model file is already in place.
     storage.put_bytes(s3, config.BUCKET_MODELS, config.MODEL_KEY, buf.getvalue())
+    storage.put_json(s3, config.BUCKET_MODELS, config.MODEL_META_KEY, metadata)
     t = metadata["test_replay"]
     log(f"Test replay: ROC-AUC {t['roc_auc']}, precision {t['precision']}, recall {t['recall']}, "
         f"precision@10% {t['precision_at_10pct']}")

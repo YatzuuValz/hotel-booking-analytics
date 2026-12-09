@@ -42,7 +42,11 @@ docker compose restart producer                                     # putar ulan
   as-of), jadi ROC-AUC turun dari 0,895 ke 0,790 (validasi) dan 0,795 (replay), angka yang jujur. Ditambah
   alias + index template, partial update dengan `if_seq_no`, DLQ Kafka, PIT + `search_after`, dan agregasi
   `bucket_script` / `percentiles` / `cardinality` / `significant_terms`. Rinciannya di Log perubahan brief.
-- Belum: uji di laptop lain, laporan PDF, slide presentasi PDF, video demo.
+- 9 Des 2026 (batch kedua): siap dikumpulkan dari sisi kode. Clone bersih dari GitHub diuji jalan dari nol;
+  diperbaiki build image yang macet, klik Live Monitor dan drill-down yang hilang saat stream berjalan, peta
+  yang butuh internet, port yang terbuka ke jaringan, dan consumer yang bisa macet karena pesan rusak.
+  Naskah demo: [hotel-booking-analytics/DEMO.md](hotel-booking-analytics/DEMO.md).
+- Belum: uji di laptop anggota lain, laporan PDF, slide presentasi PDF, video demo.
 - Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
   "menurut tanggal kedatangan"), slide 5 (contoh `B-000123`, `room_nights`), slide 6

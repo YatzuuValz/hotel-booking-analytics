@@ -1,7 +1,9 @@
 """Halaman 6 - Live Monitor: booking baru dari Kafka yang sudah diberi skor risiko.
 
 Only this part refreshes every 5 seconds (st.fragment). Selecting a row pauses
-the refresh so the detail stays on the same booking.
+the refresh so the detail stays on the same booking. The selection is read in an
+on_select callback, before the fragment fetches again: otherwise a booking that
+arrived in the meantime would redraw the table and drop the click.
 """
 from datetime import datetime, timezone
 
@@ -29,7 +31,20 @@ if ss.get("_prev_page") != "Live Monitor":  # coming from another page: start li
 
 def resume_live() -> None:
     ss.live_paused = False
+    ss.live_pick = None
     ss.live_table_key += 1  # new table key clears the selection
+
+
+def remember_live_row() -> None:
+    """on_select callback: freeze the feed on the snapshot the user clicked in."""
+    state = ss.get(f"live_table_{ss.live_table_key}") or {}
+    rows = state.get("selection", {}).get("rows", [])
+    docs = ss.get("live_snapshot", {}).get("docs", [])
+    if rows and rows[0] < len(docs):
+        ss.live_pick = docs[rows[0]]
+        ss.live_paused = True
+    else:
+        ss.live_pick = None
 
 f = current()
 only_high = st.toggle("Hanya tampilkan risiko Tinggi", key="live_only_high", on_change=resume_live)
@@ -123,18 +138,14 @@ def render() -> None:
         df["status_akhir"] = df["is_canceled"].map({True: "Batal", False: "Datang"})
     df = df[[c for c in FEED_COLUMNS if c in df.columns]]
     df["ingested_at"] = df["ingested_at"].str.replace("T", " ").str[:19]
-    event = st.dataframe(risk_badge_style(df), use_container_width=True, hide_index=True, on_select="rerun",
-                         selection_mode="single-row", key=f"live_table_{ss.live_table_key}")
-    rows = event.selection.rows if event else []
-    if rows and not ss.live_paused:
-        ss.live_paused = True  # freeze the feed so the selected row keeps pointing at the same booking
-        st.rerun()
+    st.dataframe(risk_badge_style(df), use_container_width=True, hide_index=True, on_select=remember_live_row,
+                 selection_mode="single-row", key=f"live_table_{ss.live_table_key}")
     if ss.live_paused:
         if st.button("▶ Lanjutkan live", type="primary"):
             resume_live()
-            st.rerun()
-        if rows:
-            booking_detail(docs[rows[0]])
+            st.rerun()  # whole page: the fragment gets its 5-second refresh back
+        if ss.get("live_pick"):
+            booking_detail(ss.live_pick)
     show_query(snap["feed_body"], "Query Elasticsearch: feed")
     show_query(snap["stats_body"], "Query Elasticsearch: statistik live")
 

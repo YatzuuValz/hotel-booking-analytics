@@ -37,8 +37,15 @@ Butuh Docker Desktop dengan RAM minimal 4 GB untuk Docker.
 
 3. Buka dashboard di http://localhost:8501.
 
-Saat pertama kali, service `etl` memuat data dan melatih model (sekitar 1 sampai 3 menit).
+Saat pertama kali, Docker men-download image (sekitar 2 sampai 3 GB) dan membangun satu image Python
+(sekitar 2 menit). Lalu service `etl` memuat data (sekitar 15 detik) dan melatih model (sekitar 1 menit).
 Setelah itu `producer` dan `consumer` mulai jalan, dan halaman **Live Monitor** terisi booking baru setiap 1 sampai 2 detik.
+Setelah image ter-download, semuanya jalan tanpa internet (peta dunia juga disimpan lokal di `app/static/`).
+Naskah demo langkah demi langkah ada di [DEMO.md](DEMO.md).
+
+Port hanya dibuka di `127.0.0.1` (Elasticsearch berjalan tanpa password, khusus development). Kalau
+sebuah port sudah dipakai aplikasi lain, salin `.env.example` ke `.env` dan ganti `APP_PORT`, `ES_PORT`,
+`S3_PORT`, `S3_CONSOLE_PORT`, atau `KAFKA_PORT`.
 
 | Alamat | Isi |
 |---|---|
@@ -55,9 +62,11 @@ Perintah yang berguna:
 docker compose logs -f etl consumer outcomes            # proses ETL, skor booking baru, hasil akhir
 docker compose run --rm -e FORCE_RELOAD=1 etl           # index baru + pindah alias (stream ikut), latih ulang model
 docker compose run --rm -e FORCE_RETRAIN=1 etl          # hanya latih ulang; consumer memuat model baru dalam ~1 menit
-docker compose run --rm producer python -m streaming.reset_stream   # hapus dokumen stream ...
-docker compose restart producer                         # ... lalu putar ulang stream dari awal
-docker compose run --rm outcomes python -m streaming.outcome_updater --all   # catat semua hasil akhir sekarang (demo)
+docker compose stop producer                            # putar ulang stream dari awal: 1. hentikan producer
+docker compose exec consumer python -m streaming.reset_stream   # 2. hapus dokumen stream (_delete_by_query)
+docker compose start producer                           # 3. mulai lagi dari booking pertama
+docker compose exec consumer python -m streaming.outcome_updater --all   # catat semua hasil akhir sekarang (demo)
+docker compose exec consumer python -m streaming.demo info     # alias, index, _meta, jumlah dokumen
 docker compose down -v                                  # hapus semua container dan data (mulai dari nol)
 ```
 
@@ -70,7 +79,8 @@ Pengaturan (kecepatan stream, ambang risk level, versi image) ada di `.env.examp
 
 ```
 docker-compose.yml   8 service: elasticsearch, kafka, storage (RustFS), etl, producer, consumer, outcomes, app (+ kibana opsional)
-Dockerfile           satu image Python untuk semua service Python (versi library sama)
+Dockerfile           satu image Python untuk semua service Python, dibangun sekali oleh service etl
+DEMO.md              naskah video demo dan demo langsung
 data/                hotel_bookings.csv (ikut di repo)
 common/              konfigurasi, client Elasticsearch, helper storage S3 (boto3)
 etl/
@@ -85,11 +95,13 @@ streaming/
   producer.py        replay booking ke Kafka (1 per 1-2 detik)
   consumer.py        Kafka -> transform -> model -> Elasticsearch (pesan rusak -> new-bookings-dlq)
   outcome_updater.py hasil akhir booking stream: bulk partial _update + if_seq_no
-  reset_stream.py    _delete_by_query semua dokumen stream
+  reset_stream.py    _delete_by_query semua dokumen stream (producer dihentikan dulu)
+  demo.py            bantuan demo: info alias/index, uji mapping strict, kirim pesan rusak ke DLQ
 app/
   Home.py            navigasi + filter global di sidebar
   lib/queries.py     semua Query DSL Elasticsearch yang dipakai dashboard
   views/             8 halaman (bukan pages/, karena navigasi lewat st.navigation)
+  static/            world_110m.json, garis peta dunia untuk Asal Tamu (supaya jalan offline)
 ../Project Brief Hotel Booking Analytics.md   konteks lengkap project + log perubahan (di folder atas)
 ```
 
@@ -193,9 +205,12 @@ dan segmen; Info Model tanpa filter. Halaman 1 sampai 5 memberi catatan **data p
 * **Elasticsearch berhenti sendiri / exit 137**: RAM Docker kurang. Naikkan memori Docker Desktop
   atau tutup aplikasi berat lain.
 * **Dashboard bilang index belum ada**: tunggu `docker compose logs -f etl` sampai muncul `Selesai`.
+* **`port is already allocated`**: port dipakai aplikasi lain; ganti port di `.env` (lihat Cara menjalankan).
 * **Live Monitor kosong**: cek `docker compose logs -f producer consumer`. Kalau producer bilang semua
-  booking sudah dikirim, jalankan `reset_stream` (lihat Perintah yang berguna).
-* **Pesan Kafka rusak**: consumer tidak berhenti; pesannya masuk topic `new-bookings-dlq` dan tercatat di log consumer.
+  booking sudah dikirim (replay penuh sekitar 5 jam), putar ulang stream (lihat Perintah yang berguna).
+* **Pesan Kafka rusak** (bukan JSON, tanpa `booking_id`, nilai di luar jangkauan mapping): consumer tidak
+  berhenti; pesannya masuk topic `new-bookings-dlq` dengan alasan di header, dan tercatat di log consumer.
+  Coba dengan `docker compose exec consumer python -m streaming.demo dlq`.
 
 ## Sumber
 

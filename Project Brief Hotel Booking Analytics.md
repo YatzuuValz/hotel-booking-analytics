@@ -174,13 +174,13 @@ Kalau index sudah berisi data historis, ETL dilewati saat `docker compose up` be
 |---|---|
 | `docker compose run --rm -e FORCE_RELOAD=1 etl` | Index baru + pindah alias (dokumen stream ikut disalin), lalu model dilatih ulang |
 | `docker compose run --rm -e FORCE_RETRAIN=1 etl` | Hanya melatih ulang model; consumer memuat model baru sendiri dalam sekitar 1 menit |
-| `docker compose run --rm producer python -m streaming.reset_stream` lalu `docker compose restart producer` | Hapus semua dokumen stream (`_delete_by_query`) dan putar ulang stream dari awal |
+| `docker compose stop producer`, lalu `docker compose exec consumer python -m streaming.reset_stream`, lalu `docker compose start producer` | Hapus semua dokumen stream (`_delete_by_query`) dan putar ulang stream dari awal. Script menunggu consumer selesai menulis pesan terakhir, dan menolak menghapus kalau producer masih jalan |
 
 Jalur streaming:
 
 1. **Producer** (`streaming/producer.py`) membaca `replay_queue.parquet` sesuai urutan `booking_date`, lalu mengirim satu booking per pesan ke topic Kafka `new-bookings` dengan jeda 1 sampai 2 detik supaya terasa real-time. Pesan hanya berisi kolom yang diketahui saat booking dibuat, jadi `is_canceled`, `reservation_status`, `reservation_status_date`, `assigned_room_type`, `booking_changes`, dan `required_car_parking_spaces` tidak dikirim. Kalau producer di-restart, ia melanjutkan dari jumlah booking stream yang sudah ada di Elasticsearch.
-2. **Consumer** (`streaming/consumer.py`) membaca tiap pesan, menjalankan fungsi transform yang **sama** dengan jalur batch, menghitung `risk_score` dengan model, menentukan `risk_level`, lalu menyimpannya ke Elasticsearch dengan `source = "stream"`, `ingested_at` = waktu sekarang, `revenue_at_risk` = ADR × malam × skor, dan `model_version`. `booking_id` dipakai sebagai `_id`, jadi pesan yang terbaca dua kali hanya menimpa dokumen yang sama. Pesan yang rusak (bukan JSON atau kolom wajib hilang) dipindah ke topic **dead letter** `new-bookings-dlq`, jadi consumer tidak berhenti. Penulisan ke Elasticsearch diulang kalau gagal sementara, dan consumer memuat model baru sendiri kalau versinya di storage berubah.
-3. **Outcomes** (`streaming/outcome_updater.py`) mensimulasikan hasil akhir yang datang belakangan. "Jam" replay adalah `booking_date` booking stream terbaru. Setiap 20 detik, booking stream yang `reservation_status_date`-nya sudah lewat dari jam itu diberi hasil akhirnya (`is_canceled`, `reservation_status`, `est_revenue`, dan lain-lain) lewat **partial update** (`_update` dengan `doc`) dalam bulk. Update memakai `if_seq_no` + `if_primary_term` (optimistic concurrency): kalau dokumennya baru saja ditulis ulang consumer, update ditolak (409) dan dicoba lagi di putaran berikutnya. Dengan ini halaman Info Model bisa membandingkan prediksi dengan hasil nyata.
+2. **Consumer** (`streaming/consumer.py`) membaca tiap pesan, menjalankan fungsi transform yang **sama** dengan jalur batch, menghitung `risk_score` dengan model, menentukan `risk_level`, lalu menyimpannya ke Elasticsearch dengan `source = "stream"`, `ingested_at` = waktu sekarang, `revenue_at_risk` = ADR × malam × skor, dan `model_version`. `booking_id` dipakai sebagai `_id`, jadi pesan yang terbaca dua kali hanya menimpa dokumen yang sama. Pesan yang rusak (bukan JSON, kolom wajib hilang, tanpa `booking_id`, atau ditolak Elasticsearch dengan HTTP 4xx, mis. angka di luar jangkauan `integer`) dipindah ke topic **dead letter** `new-bookings-dlq` beserta alasannya, jadi consumer tidak berhenti. Penulisan ke Elasticsearch hanya diulang kalau masalahnya sementara (koneksi putus, 429, 5xx), dan consumer memuat model baru sendiri kalau versinya di storage berubah.
+3. **Outcomes** (`streaming/outcome_updater.py`) mensimulasikan hasil akhir yang datang belakangan. "Jam" replay adalah `booking_date` booking stream terbaru. Setiap 20 detik, booking stream yang `reservation_status_date`-nya sudah lewat dari jam itu diberi hasil akhirnya (`is_canceled`, `reservation_status`, `est_revenue`, dan lain-lain) lewat **partial update** (`_update` dengan `doc`) dalam bulk. Update memakai `if_seq_no` + `if_primary_term` (optimistic concurrency): kalau dokumennya baru saja ditulis ulang consumer, update ditolak (409) dan dicoba lagi di putaran berikutnya. Setelah semua booking replay terkirim, jam replay dianggap terus berjalan, jadi hasil akhir booking terakhir (check-out September 2017) ikut tercatat. Dengan ini halaman Info Model bisa membandingkan prediksi dengan hasil nyata.
 4. **Dashboard** Streamlit me-refresh bagian Live Monitor otomatis setiap 5 detik, jadi booking baru langsung muncul.
 
 Catatan desain:
@@ -205,7 +205,7 @@ Lapisan penyimpanan secara keseluruhan (untuk bagian "rancangan data warehouse" 
 
 Mapping index (tipe tiap field) dibuat eksplisit sebelum load di `etl/es_mapping.json`, dengan `"dynamic": "strict"`: field yang tidak terdaftar di mapping ditolak. Jangan mengandalkan dynamic mapping, karena Elasticsearch bisa salah menebak tipe, misalnya `agent` jadi angka atau tanggal jadi teks.
 
-**Index, template, dan alias.** Settings dan mapping didaftarkan sebagai **index template** `hotel-bookings-template` (berlaku untuk nama `hotel-bookings-*`), jadi setiap index baru otomatis memakai skema yang sama. Data disimpan di index berversi, misalnya `hotel-bookings-20261208-182210`, dan semua program (dashboard, consumer, outcomes) hanya memakai **alias** `hotel-bookings` (dengan `is_write_index`). Saat ETL diulang, index baru diisi dulu, dokumen stream dari index lama disalin dengan `_reindex`, lalu alias dipindah dalam satu request `_aliases` yang atomik dan index lama dihapus. Analoginya seperti papan nama toko yang dipindah ke gedung baru setelah gedung itu siap: pelanggan tidak pernah masuk ke gedung kosong. Mapping juga menyimpan `_meta` (tanggal cut-off, versi ETL, nama file sumber) yang dibaca dashboard untuk catatan data parsial.
+**Index, template, dan alias.** Settings dan mapping didaftarkan sebagai **index template** `hotel-bookings-template` (berlaku untuk nama `hotel-bookings-*`), jadi setiap index baru otomatis memakai skema yang sama. Data disimpan di index berversi, misalnya `hotel-bookings-20261208-182210`, dan semua program (dashboard, consumer, outcomes) hanya memakai **alias** `hotel-bookings` (dengan `is_write_index`). Saat ETL diulang, index baru diisi dulu, dokumen stream dari index lama disalin dengan `_reindex`, lalu alias dipindah dalam satu request `_aliases` yang atomik. Booking stream yang masuk ke index lama selama proses itu disalin dengan `_reindex` kedua (`op_type: create`, hanya yang belum ada), baru index lama dihapus. Index sisa dari ETL yang terputus di tengah jalan dihapus otomatis saat ETL berikutnya. Analoginya seperti papan nama toko yang dipindah ke gedung baru setelah gedung itu siap: pelanggan tidak pernah masuk ke gedung kosong. Mapping juga menyimpan `_meta` (tanggal cut-off, versi ETL, nama file sumber) yang dibaca dashboard untuk catatan data parsial.
 
 | Field | Tipe | Keterangan |
 |---|---|---|
@@ -352,7 +352,7 @@ Halaman 1 sampai 5 menampilkan catatan **data parsial** untuk kedatangan mulai 7
 Catatan teknis untuk yang membangun dashboard:
 
 - Navigasi dan filter global ada di `app/Home.py` (`st.navigation`), jadi filter tetap tersimpan saat pindah halaman.
-- Drill-down dibuat dengan `st.plotly_chart(..., on_select="rerun")`. Titik atau bar yang diklik dikembalikan ke script, lalu dipakai sebagai filter query Elasticsearch berikutnya.
+- Drill-down dibuat dengan `st.plotly_chart(..., on_select=callback)` dan `st.dataframe(..., on_select=callback)`. Callback menyimpan bar, negara, atau baris yang diklik di `st.session_state`, lalu nilainya dipakai sebagai filter query Elasticsearch berikutnya. Callback hanya jalan kalau pengguna benar-benar mengklik, jadi pilihan tidak hilang saat chart digambar ulang dengan angka baru dari stream. Tombol "Tutup pilihan" menutup drill-down, dan pindah halaman selalu mulai tanpa pilihan.
 - Bagian Live Monitor dibungkus `st.fragment(run_every="5s")`, jadi hanya bagian itu yang refresh tiap 5 detik, bukan seluruh halaman.
 - Hasil query di-cache 60 detik dengan `@st.cache_data(ttl=60)` supaya dashboard tidak lambat. Bagian yang harus selalu baru (Live Monitor, status pipeline, evaluasi langsung di Info Model) tidak di-cache.
 - Halaman ada di `app/views/`, bukan `app/pages/`, supaya tidak tertukar dengan folder `pages/` bawaan Streamlit (menu otomatis); navigasi di sini diatur sendiri lewat `st.navigation`.
@@ -370,6 +370,7 @@ hotel-booking-analytics/
 ├── requirements.txt
 ├── .env.example              # versi image, kecepatan stream, ambang risk level, FORCE_*
 ├── README.md                 # cara menjalankan, rancangan database, halaman
+├── DEMO.md                   # naskah video demo dan demo langsung
 ├── data/
 │   └── hotel_bookings.csv    # ikut di-commit (sumber: Kaggle, CC BY 4.0)
 ├── common/
@@ -388,10 +389,12 @@ hotel-booking-analytics/
 │   ├── producer.py           # replay booking ke Kafka
 │   ├── consumer.py           # Kafka -> transform -> model -> Elasticsearch (+ DLQ)
 │   ├── outcome_updater.py    # partial update hasil akhir booking stream
-│   └── reset_stream.py       # hapus dokumen stream untuk replay ulang
+│   ├── reset_stream.py       # hapus dokumen stream untuk replay ulang
+│   └── demo.py               # bantuan demo: info alias, uji mapping strict, pesan rusak ke DLQ
 └── app/
     ├── Home.py               # navigasi + filter global
     ├── lib/                  # data.py, filters.py, queries.py, ui.py
+    ├── static/               # world_110m.json: garis peta dunia, supaya peta jalan offline
     └── views/
         ├── 1_Ringkasan.py
         ├── 2_Tren_dan_Musim.py
@@ -409,19 +412,23 @@ hotel-booking-analytics/
 | `kibana` (opsional) | `docker.elastic.co/kibana/kibana:8.15.3` | Mengecek data dan mencoba query | Hanya jalan dengan `docker compose --profile kibana up`, port 5601 |
 | `kafka` | `apache/kafka:3.8.0` (resmi) | Broker streaming | Mode KRaft, tidak perlu ZooKeeper; dari laptop lewat port 29092 |
 | `storage` | `rustfs/rustfs:1.0.7` | Staging data (S3) | Pengganti MinIO; API S3 di port 9000, console di port 9001, login `rustfsadmin` / `rustfsadmin` |
-| `etl` | Build dari `Dockerfile` | Menjalankan `run_etl.py` lalu `train_model.py` sekali | Tunggu Elasticsearch sehat (`depends_on` + healthcheck); tidak di-restart |
-| `producer` | Build dari `Dockerfile` | Mengirim booking ke Kafka | Mulai setelah `etl` selesai; restart hanya kalau gagal |
-| `consumer` | Build dari `Dockerfile` | Kafka ke model ke Elasticsearch | Mulai setelah `etl` selesai |
-| `outcomes` | Build dari `Dockerfile` | Mencatat hasil akhir booking stream (partial update) | Mulai setelah `etl` selesai |
-| `app` | Build dari `Dockerfile` | Dashboard Streamlit di port 8501 | |
+| `etl` | Membangun `hotel-booking-analytics-python` dari `Dockerfile` | Menjalankan `run_etl.py` lalu `train_model.py` sekali | Tunggu Elasticsearch sehat (`depends_on` + healthcheck); tidak di-restart |
+| `producer` | `hotel-booking-analytics-python` | Mengirim booking ke Kafka | Mulai setelah `etl` selesai; restart hanya kalau gagal |
+| `consumer` | `hotel-booking-analytics-python` | Kafka ke model ke Elasticsearch | Mulai setelah `etl` selesai |
+| `outcomes` | `hotel-booking-analytics-python` | Mencatat hasil akhir booking stream (partial update) | Mulai setelah `etl` selesai |
+| `app` | `hotel-booking-analytics-python` | Dashboard Streamlit di port 8501 | Melayani `app/static/` (peta offline) |
 
 Service yang harus terus hidup (`elasticsearch`, `kafka`, `storage`, `consumer`, `outcomes`, `app`) memakai `restart: unless-stopped`, jadi kembali sendiri kalau Docker Desktop di-restart atau container mati karena RAM.
+
+Semua service Python memakai **satu image** yang dibangun sekali oleh service `etl`; service lain memakai image itu dengan `pull_policy: never`. Sebelumnya kelima service membangun image yang sama secara paralel, dan di laptop dengan RAM sempit proses itu macet lebih dari 20 menit. Semua port hanya dibuka di `127.0.0.1` (Elasticsearch tanpa password tidak boleh terbuka ke jaringan kampus) dan bisa diganti lewat `.env` (`APP_PORT`, `ES_PORT`, `S3_PORT`, `S3_CONSOLE_PORT`, `KAFKA_PORT`) kalau bentrok dengan aplikasi lain. Heap Kafka dibatasi 512 MB, dan batas disk Elasticsearch (`disk.threshold_enabled=false`) dimatikan supaya disk Docker yang hampir penuh tidak memblokir penulisan.
 
 Hal yang perlu diwaspadai:
 
 - **MinIO tidak bisa dipakai lagi.** MinIO Community Edition berhenti merilis image Docker sejak Oktober 2025, dan per Desember 2026 image-nya sudah tidak bisa di-pull sama sekali (quay.io menolak dengan 401, Docker Hub tidak punya repository-nya). Karena itu dipakai RustFS. Storage lain yang S3-compatible (SeaweedFS, Garage) juga bisa, cukup ganti service `storage`.
 - **Kafka.** Banyak tutorial lama memakai image Bitnami. Pakai image resmi `apache/kafka`.
 - **RAM.** Elasticsearch, Kafka, dan Streamlit sekaligus butuh kira-kira 4 GB RAM untuk Docker. Laptop 8 GB masih bisa asal aplikasi berat lain ditutup.
+- **Internet** hanya perlu untuk build pertama (image sekitar 2 sampai 3 GB, paket Python). Setelah itu semuanya jalan offline, termasuk peta dunia.
+- **Demo.** Replay penuh butuh sekitar 5 jam; setelah selesai, Live Monitor sepi. Sebelum merekam, putar ulang stream sesuai `DEMO.md`.
 - **Kibana** harus memakai versi yang sama persis dengan Elasticsearch.
 
 ## Pembagian tugas dan tahapan
@@ -437,7 +444,7 @@ Ada empat peran untuk tiga anggota (Yahya, Fattan, Auriel), jadi satu orang meme
 
 Urutan kerja:
 
-**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai di laptop Yahya (source code lengkap dan berjalan), dan repo GitHub sudah ada. Deck sudah diberi slide pembaruan (11 sampai 13). Yang tersisa: uji di laptop lain, laporan, slide presentasi akhir, dan video demo.
+**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai (source code lengkap dan berjalan), repo GitHub sudah ada, dan clone bersih dari GitHub sudah diuji jalan dari nol sebagai project Docker terpisah. Deck sudah diberi slide pembaruan (11 sampai 13), dan naskah demo ada di `hotel-booking-analytics/DEMO.md`. Yang tersisa: uji di laptop anggota lain, laporan, slide presentasi akhir, dan video demo.
 
 1. **Setup.** Buat repo GitHub, jalankan Elasticsearch, Kafka, RustFS (dan Kibana kalau perlu) lewat Docker Compose di laptop semua anggota, lalu download dataset.
 2. **EDA dan ETL** (peran A). Bersihkan data, buat kolom turunan, load ke Elasticsearch, cek hasilnya di Kibana.
@@ -532,3 +539,8 @@ Perubahan dari rencana awal (versi PDF 6 Nov 2026). Isi di atas sudah memakai ve
 | 9 Des 2026 | Booking ID | Contoh `RH-000123`, `CH-064910`; City Hotel mulai `CH-040061` | Contoh `CH-000001`, `CH-000123` | ID diambil dari nomor baris CSV global, dan CSV dimulai dengan Resort Hotel |
 | 9 Des 2026 | Deck | Slide 4 sampai 10 belum disesuaikan | | Slide 4: MinIO, "tanggal kedatangan". Slide 5: `B-000123`, `room_nights`, "tinggi" huruf kecil. Slide 6: hanya LR dengan 4 fitur. Slide 7 sampai 10: 6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO |
 | 9 Des 2026 | Deck | Ditambah slide 11 sampai 13 "Pembaruan": tabel perubahan + alasan, perbaikan model, fitur baru; slide 1 sampai 10 tetap | 10 slide versi pengajuan | Perubahan dijelaskan terbuka tanpa menghapus rancangan yang diajukan; |
+| 9 Des 2026 | Docker | Satu image Python dibangun sekali oleh `etl` (`pull_policy: never` di service lain); port hanya di `127.0.0.1` dan bisa diganti lewat `.env`; heap Kafka 512 MB; batas disk ES dimatikan | Lima service membangun image sendiri-sendiri; port terbuka ke semua jaringan | Uji clone bersih: build paralel macet lebih dari 20 menit; Elasticsearch tanpa password tidak boleh terbuka ke Wi-Fi kampus |
+| 9 Des 2026 | Dashboard | Klik di chart, tabel booking, dan Live Monitor disimpan lewat callback `on_select`; tombol "Tutup pilihan"; peta dunia dari `app/static/` (offline); hasil kosong metadata model tidak di-cache | Pilihan dibaca dari widget | Saat stream berjalan, klik baris Live Monitor tidak berfungsi dan drill-down hilang setelah cache 60 detik (terbukti saat uji); peta kosong tanpa internet; Info Model kosong 5 menit di run pertama |
+| 9 Des 2026 | Streaming | Pesan tanpa `booking_id` atau ditolak ES (4xx) ke DLQ; ulang hanya untuk koneksi, 429, 5xx; model ditulis sebelum metadata; outcomes mencatat sisa hasil akhir setelah replay selesai; reset stream dengan producer dihentikan dulu; `streaming/demo.py` | Pesan seperti itu membuat consumer crash berulang; 225 booking tidak pernah punya hasil akhir | Review kode kedua (subagent) dan uji langsung |
+| 9 Des 2026 | ETL | `_reindex` kedua (`op_type: create`) setelah alias dipindah; index sisa dihapus otomatis | Booking yang masuk selama `FORCE_RELOAD` bisa hilang | Tidak ada data stream yang hilang saat muat ulang |
+| 9 Des 2026 | Dokumen | `hotel-booking-analytics/DEMO.md`: persiapan, urutan demo 13 langkah, demo langsung 6 menit, troubleshooting | Tidak ada naskah demo | Video demo dan demo presentasi |

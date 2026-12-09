@@ -1,4 +1,11 @@
-"""Shared dashboard pieces: number formats, clickable charts, booking list and detail."""
+"""Shared dashboard pieces: number formats, clickable charts, booking list and detail.
+
+Clicks are remembered in st.session_state by on_select callbacks. A callback only runs
+when the user changes a selection, so a click survives when the chart or table is redrawn
+with new numbers (stream bookings keep arriving, and a redrawn widget loses its own
+selection in Streamlit 1.39).
+"""
+import functools
 import json
 
 import pandas as pd
@@ -72,13 +79,44 @@ def partial_note(f) -> None:
                 icon=":material/info:")
 
 
+def widget_key(key: str) -> str:
+    """Current key of a clickable widget; clear_pick() bumps it to drop the highlight too."""
+    return f"{key}_v{st.session_state.get(f'{key}_ver', 0)}"
+
+
+def remember_click(key: str, pick_key: str, extract=None) -> None:
+    """on_select callback: store the clicked value under pick_key (None when deselected)."""
+    value = (extract or clicked_key)(st.session_state.get(widget_key(key)))
+    st.session_state[pick_key] = value
+
+
+def clear_pick(pick_key: str, *keys: str) -> None:
+    st.session_state[pick_key] = None
+    for key in keys:
+        st.session_state[f"{key}_ver"] = st.session_state.get(f"{key}_ver", 0) + 1
+
+
+def clear_button(pick_key: str, *keys: str, hint: str = "daftar booking ada di bawah") -> None:
+    value = st.session_state.get(pick_key)
+    if value is None:
+        return
+    c1, c2 = st.columns([5, 1])
+    c1.caption(f"Dipilih: **{value}** · {hint}")
+    c2.button("✕ Tutup pilihan", key=f"{pick_key}_clear", on_click=clear_pick, args=(pick_key, *keys),
+              use_container_width=True)
+
+
 def bar_chart(df: pd.DataFrame, series: list[tuple[str, str, str]], key: str, *, title: str = "",
               y_title: str = "", percent: bool = False, height: int = 360, horizontal: bool = False,
-              shade_from: str | None = None):
+              shade_from: str | None = None, pick_key: str | None = None, show_clear: bool = True,
+              on_pick=None):
     """Grouped bar chart whose bars can be clicked. Returns the clicked category key (or None).
 
     series = [(column, legend name, color), ...]; df needs columns "key" and "label".
+    The click is kept in st.session_state[pick_key] (default f"{key}_pick"); on_pick(key, pick_key)
+    replaces the default callback (remember_click) when a page needs to do more on a click.
     """
+    pick_key = pick_key or f"{key}_pick"
     fig = go.Figure()
     for col, name, color in series:
         if horizontal:
@@ -99,8 +137,11 @@ def bar_chart(df: pd.DataFrame, series: list[tuple[str, str, str]], key: str, *,
         fig.update_yaxes(autorange="reversed", type="category")
     else:
         fig.update_xaxes(type="category")
-    event = st.plotly_chart(fig, use_container_width=True, key=key, on_select="rerun", selection_mode="points")
-    return clicked_key(event)
+    st.plotly_chart(fig, use_container_width=True, key=widget_key(key), selection_mode="points",
+                    on_select=functools.partial(on_pick or remember_click, key, pick_key))
+    if show_clear:
+        clear_button(pick_key, key)
+    return st.session_state.get(pick_key)
 
 
 def clicked_key(event):
@@ -116,6 +157,15 @@ def clicked_key(event):
 
 
 # ---- booking list + detail ------------------------------------------------------------
+
+def remember_row(table_key: str, key: str, context: str) -> None:
+    """on_select callback of a booking table: keep the selected booking for this list + page."""
+    state = st.session_state.get(table_key) or {}
+    rows = state.get("selection", {}).get("rows", [])
+    docs = st.session_state.get(f"{key}_docs", [])
+    st.session_state[f"{key}_detail"] = (
+        {"context": context, "doc": docs[rows[0]]} if rows and rows[0] < len(docs) else None)
+
 
 def booking_list(q: dict, key: str, title: str, page_size: int = 20, sort: list | None = None) -> None:
     """Paged table of bookings matching q; clicking a row opens its detail (drill-down)."""
@@ -143,12 +193,16 @@ def booking_list(q: dict, key: str, title: str, page_size: int = 20, sort: list 
     c1.caption(f"{fmt_int(total)} booking · halaman {page + 1} dari {fmt_int(pages)} · klik baris untuk detail")
     c2.number_input("Halaman", min_value=1, max_value=pages, step=1, key=page_key, label_visibility="collapsed")
 
-    event = st.dataframe(df, use_container_width=True, hide_index=True, on_select="rerun",
-                         selection_mode="single-row", key=f"{key}_table_{page}")
-    rows = event.selection.rows if event else []
+    # The detail belongs to this exact list and page: another month, filter or page closes it.
+    context = json.dumps([q, sort, page], sort_keys=True, default=str)
+    st.session_state[f"{key}_docs"] = docs
+    table_key = f"{key}_table_{page}"
+    st.dataframe(df, use_container_width=True, hide_index=True, selection_mode="single-row", key=table_key,
+                 on_select=functools.partial(remember_row, table_key, key, context))
     show_query(body)
-    if rows:
-        booking_detail(docs[rows[0]])
+    detail = st.session_state.get(f"{key}_detail")
+    if detail and detail["context"] == context:
+        booking_detail(detail["doc"])
 
 
 def booking_detail(doc: dict) -> None:

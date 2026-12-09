@@ -5,8 +5,9 @@ sent in booking_date order every 1-2 seconds so it feels like live traffic.
 
 Run with:  python -m streaming.producer
 When every booking has been sent the producer exits. To replay again from the start:
+  docker compose stop producer
   docker compose run --rm producer python -m streaming.reset_stream
-  docker compose restart producer
+  docker compose start producer
 """
 import json
 import math
@@ -85,8 +86,8 @@ def main() -> None:
         time.sleep(random.uniform(config.STREAM_DELAY_MIN, config.STREAM_DELAY_MAX))
 
     producer.flush(30)
-    log("Semua booking replay sudah terkirim. Untuk mengulang: "
-        "docker compose run --rm producer python -m streaming.reset_stream, lalu docker compose restart producer")
+    log("Semua booking replay sudah terkirim. Untuk mengulang dari awal: docker compose stop producer; "
+        "docker compose run --rm producer python -m streaming.reset_stream; docker compose start producer")
 
 
 if __name__ == "__main__":

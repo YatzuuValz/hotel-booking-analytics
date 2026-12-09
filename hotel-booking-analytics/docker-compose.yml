@@ -10,6 +10,15 @@ x-app-env: &app-env
   KAFKA_TOPIC: new-bookings
   PYTHONUNBUFFERED: "1"
 
+# All Python services run one image. Only the etl service builds it: five services
+# building the same image in parallel can collide or exhaust memory on a small laptop.
+# pull_policy never: the image is local, never on Docker Hub.
+x-python: &python
+  image: ${COMPOSE_PROJECT_NAME:-hotel-booking-analytics}-python:latest
+  pull_policy: never
+
+# Ports are published on 127.0.0.1 only: Elasticsearch runs without a password
+# (development setting), so it must not be reachable from the rest of the network.
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION:-8.15.3}
@@ -17,11 +26,14 @@ services:
       - discovery.type=single-node
       - xpack.security.enabled=false   # development only
       - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      # a nearly full Docker disk would otherwise block writes (flood-stage watermark)
+      - cluster.routing.allocation.disk.threshold_enabled=false
     ports:
-      - "9200:9200"
+      - "127.0.0.1:${ES_PORT:-9200}:9200"
     volumes:
       - es-data:/usr/share/elasticsearch/data
     restart: unless-stopped
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
       interval: 10s
@@ -35,7 +47,7 @@ services:
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
     ports:
-      - "5601:5601"
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -46,7 +58,7 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller          # KRaft mode, no ZooKeeper
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:${KAFKA_PORT:-29092}
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
@@ -56,9 +68,11 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 1
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"   # default 1 GB is more than this demo needs
     ports:
-      - "29092:29092"
+      - "127.0.0.1:${KAFKA_PORT:-29092}:29092"
     restart: unless-stopped
+    stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -78,13 +92,14 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
       RUSTFS_CONSOLE_ADDRESS: ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${S3_PORT:-9000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_PORT:-9001}:9001"
     volumes:
       - storage-data:/data
     restart: unless-stopped
 
   etl:
+    <<: *python
     build: .
     command: ["sh", "-c", "python -m etl.run_etl && python -m ml.train_model"]
     environment:
@@ -105,7 +120,7 @@ services:
     restart: "no"
 
   producer:
-    build: .
+    <<: *python
     command: ["python", "-m", "streaming.producer"]
     environment:
       <<: *app-env
@@ -120,7 +135,7 @@ services:
     restart: on-failure
 
   consumer:
-    build: .
+    <<: *python
     command: ["python", "-m", "streaming.consumer"]
     environment:
       <<: *app-env
@@ -136,7 +151,7 @@ services:
 
   outcomes:
     # records the real outcome of streamed bookings later (partial _update + if_seq_no)
-    build: .
+    <<: *python
     command: ["python", "-m", "streaming.outcome_updater"]
     environment:
       <<: *app-env
@@ -147,13 +162,14 @@ services:
     restart: unless-stopped
 
   app:
-    build: .
+    <<: *python
     command: ["streamlit", "run", "app/Home.py", "--server.port=8501", "--server.address=0.0.0.0",
-              "--server.headless=true", "--browser.gatherUsageStats=false"]
+              "--server.headless=true", "--browser.gatherUsageStats=false",
+              "--server.enableStaticServing=true"]   # app/static/world_110m.json: map works offline
     environment:
       <<: *app-env
     ports:
-      - "8501:8501"
+      - "127.0.0.1:${APP_PORT:-8501}:8501"
     depends_on:
       elasticsearch:
         condition: service_healthy
