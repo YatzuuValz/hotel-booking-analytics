@@ -10,7 +10,7 @@ Kafka dan diberi skor risiko pembatalan, lalu semuanya ditampilkan di dashboard 
 |---|---|
 | [`Project Brief Hotel Booking Analytics.md`](Project%20Brief%20Hotel%20Booking%20Analytics.md) | **Mulai dari sini.** Konteks lengkap project (tugas, dataset, arsitektur, rancangan database, model, halaman, pembagian tugas) yang sudah sesuai dengan kode, plus **Log perubahan** di bagian bawah |
 | `Project Brief Hotel Booking Analytics.pdf` | Versi asli brief (6 Nov 2026), sebelum disesuaikan; perbedaannya tercatat di Log perubahan |
-| `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (10 slide; slide 4 sampai 10 belum disesuaikan dengan kode) |
+| `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (13 slide). Slide 1 sampai 10 versi pengajuan; slide 11 sampai 13 berisi apa yang berubah dan alasannya |
 | [`hotel-booking-analytics/`](hotel-booking-analytics/) | Source code lengkap + dataset; lihat [README-nya](hotel-booking-analytics/README.md) |
 
 ## Menjalankan
@@ -43,7 +43,8 @@ docker compose restart producer                                     # putar ulan
   alias + index template, partial update dengan `if_seq_no`, DLQ Kafka, PIT + `search_after`, dan agregasi
   `bucket_script` / `percentiles` / `cardinality` / `significant_terms`. Rinciannya di Log perubahan brief.
 - Belum: uji di laptop lain, laporan PDF, slide presentasi PDF, video demo.
-- Deck belum disesuaikan di slide 4 sampai 10 (rincian di Log perubahan brief): slide 4 (MinIO, pembagian
+- Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
+  Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
   "menurut tanggal kedatangan", sumber Elasticsearch), slide 5 (contoh `B-000123`, `room_nights`), slide 6
   (hanya Logistic Regression 4 fitur), slide 7 sampai 10 (6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO).
 

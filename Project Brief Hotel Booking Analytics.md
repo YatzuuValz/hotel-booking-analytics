@@ -437,7 +437,7 @@ Ada empat peran untuk tiga anggota (Yahya, Fattan, Auriel), jadi satu orang meme
 
 Urutan kerja:
 
-**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai di laptop Yahya (source code lengkap dan berjalan), dan repo GitHub sudah ada. Yang tersisa: uji di laptop lain, perbaikan slide 4 sampai 10 di deck (lihat Log perubahan), laporan, slide presentasi, dan video demo.
+**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai di laptop Yahya (source code lengkap dan berjalan), dan repo GitHub sudah ada. Deck sudah diberi slide pembaruan (11 sampai 13). Yang tersisa: uji di laptop lain, laporan, slide presentasi akhir, dan video demo.
 
 1. **Setup.** Buat repo GitHub, jalankan Elasticsearch, Kafka, RustFS (dan Kibana kalau perlu) lewat Docker Compose di laptop semua anggota, lalu download dataset.
 2. **EDA dan ETL** (peran A). Bersihkan data, buat kolom turunan, load ke Elasticsearch, cek hasilnya di Kibana.
@@ -531,3 +531,4 @@ Perubahan dari rencana awal (versi PDF 6 Nov 2026). Isi di atas sudah memakai ve
 | 9 Des 2026 | Dashboard | Folder `app/views/`; catatan dan arsiran data parsial 2017; `bucket_script`, `percentiles`, `cardinality`, `significant_terms`; download CSV lewat PIT + `search_after`; evaluasi langsung di Info Model | `app/pages/`; download CSV maksimal 10.000 baris | Data 2017 terlihat lebih batal dari kenyataan; menambah fitur Elasticsearch yang bisa didemokan |
 | 9 Des 2026 | Booking ID | Contoh `RH-000123`, `CH-064910`; City Hotel mulai `CH-040061` | Contoh `CH-000001`, `CH-000123` | ID diambil dari nomor baris CSV global, dan CSV dimulai dengan Resort Hotel |
 | 9 Des 2026 | Deck | Slide 4 sampai 10 belum disesuaikan | | Slide 4: MinIO, "tanggal kedatangan", sumber ES ditulis dari dokumen dosen. Slide 5: `B-000123`, `room_nights`, "tinggi" huruf kecil. Slide 6: hanya LR dengan 4 fitur. Slide 7 sampai 10: 6 halaman, "Tren Bulanan", halaman "Detail Booking", MinIO |
+| 9 Des 2026 | Deck | Ditambah slide 11 sampai 13 "Pembaruan": tabel perubahan + alasan, perbaikan model, fitur baru; slide 1 sampai 10 tetap | 10 slide versi pengajuan | Perubahan dijelaskan terbuka tanpa menghapus rancangan yang diajukan; termasuk koreksi sumber slide 4 (contoh dosen memakai MongoDB) |
