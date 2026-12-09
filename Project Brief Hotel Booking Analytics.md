@@ -444,7 +444,7 @@ Ada empat peran untuk tiga anggota (Yahya, Fattan, Auriel), jadi satu orang meme
 
 Urutan kerja:
 
-**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai (source code lengkap dan berjalan), repo GitHub sudah ada, dan clone bersih dari GitHub sudah diuji jalan dari nol sebagai project Docker terpisah. Deck sudah diberi slide pembaruan (11 sampai 13), dan naskah demo ada di `hotel-booking-analytics/DEMO.md`. Yang tersisa: uji di laptop anggota lain, laporan, slide presentasi akhir, dan video demo.
+**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai (source code lengkap dan berjalan), repo GitHub sudah ada, dan clone bersih dari GitHub sudah diuji jalan dari nol sebagai project Docker terpisah. Deck sudah diberi slide pembaruan (11 sampai 13), dan naskah demo ada di `hotel-booking-analytics/DEMO.md`. Laporan sudah selesai (`Laporan_Hotel_Booking_Analytics.pdf`, 32 halaman, versi Word ikut disimpan). Yang tersisa: uji di laptop anggota lain, slide presentasi akhir, dan video demo.
 
 1. **Setup.** Buat repo GitHub, jalankan Elasticsearch, Kafka, RustFS (dan Kibana kalau perlu) lewat Docker Compose di laptop semua anggota, lalu download dataset.
 2. **EDA dan ETL** (peran A). Bersihkan data, buat kolom turunan, load ke Elasticsearch, cek hasilnya di Kibana.
@@ -544,3 +544,4 @@ Perubahan dari rencana awal (versi PDF 6 Nov 2026). Isi di atas sudah memakai ve
 | 9 Des 2026 | Streaming | Pesan tanpa `booking_id` atau ditolak ES (4xx) ke DLQ; ulang hanya untuk koneksi, 429, 5xx; model ditulis sebelum metadata; outcomes mencatat sisa hasil akhir setelah replay selesai; reset stream dengan producer dihentikan dulu; `streaming/demo.py` | Pesan seperti itu membuat consumer crash berulang; 225 booking tidak pernah punya hasil akhir | Review kode kedua (subagent) dan uji langsung |
 | 9 Des 2026 | ETL | `_reindex` kedua (`op_type: create`) setelah alias dipindah; index sisa dihapus otomatis | Booking yang masuk selama `FORCE_RELOAD` bisa hilang | Tidak ada data stream yang hilang saat muat ulang |
 | 9 Des 2026 | Dokumen | `hotel-booking-analytics/DEMO.md`: persiapan, urutan demo 13 langkah, demo langsung 6 menit, troubleshooting | Tidak ada naskah demo | Video demo dan demo presentasi |
+| 9 Des 2026 | Dokumen | Laporan PDF dan Word: pendahuluan, arsitektur, rancangan database, daftar fitur, deskripsi 8 halaman dengan screenshot | Belum ada laporan | Deliverable wajib (isi sesuai ketentuan soal) |

@@ -11,6 +11,7 @@ Kafka dan diberi skor risiko pembatalan, lalu semuanya ditampilkan di dashboard 
 | [`Project Brief Hotel Booking Analytics.md`](Project%20Brief%20Hotel%20Booking%20Analytics.md) | **Mulai dari sini.** Konteks lengkap project (tugas, dataset, arsitektur, rancangan database, model, halaman, pembagian tugas) yang sudah sesuai dengan kode, plus **Log perubahan** di bagian bawah |
 | `Project Brief Hotel Booking Analytics.pdf` | Versi asli brief (6 Nov 2026), sebelum disesuaikan; perbedaannya tercatat di Log perubahan |
 | `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (13 slide). Slide 1 sampai 10 versi pengajuan; slide 11 sampai 13 berisi apa yang berubah dan alasannya |
+| [`Laporan_Hotel_Booking_Analytics.pdf`](Laporan_Hotel_Booking_Analytics.pdf) | Laporan untuk dikumpulkan (32 halaman): pendahuluan, arsitektur, rancangan database, daftar fitur, deskripsi setiap halaman. `.docx` adalah versi Word yang bisa diedit |
 | [`hotel-booking-analytics/`](hotel-booking-analytics/) | Source code lengkap + dataset; lihat [README-nya](hotel-booking-analytics/README.md) |
 
 ## Menjalankan
@@ -46,7 +47,9 @@ docker compose restart producer                                     # putar ulan
   diperbaiki build image yang macet, klik Live Monitor dan drill-down yang hilang saat stream berjalan, peta
   yang butuh internet, port yang terbuka ke jaringan, dan consumer yang bisa macet karena pesan rusak.
   Naskah demo: [hotel-booking-analytics/DEMO.md](hotel-booking-analytics/DEMO.md).
-- Belum: uji di laptop anggota lain, laporan PDF, slide presentasi PDF, video demo.
+- 9 Des 2026: laporan selesai, [Laporan_Hotel_Booking_Analytics.pdf](Laporan_Hotel_Booking_Analytics.pdf)
+  (versi Word untuk diedit: `Laporan_Hotel_Booking_Analytics.docx`). NPM Fattan dan Auriel di sampul masih kosong.
+- Belum: uji di laptop anggota lain, slide presentasi PDF, video demo.
 - Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
   "menurut tanggal kedatangan"), slide 5 (contoh `B-000123`, `room_nights`), slide 6
