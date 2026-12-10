@@ -12,6 +12,7 @@ Kafka dan diberi skor risiko pembatalan, lalu semuanya ditampilkan di dashboard 
 | `Project Brief Hotel Booking Analytics.pdf` | Versi asli brief (6 Nov 2026), sebelum disesuaikan; perbedaannya tercatat di Log perubahan |
 | `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (13 slide). Slide 1 sampai 10 versi pengajuan; slide 11 sampai 13 berisi apa yang berubah dan alasannya |
 | [`Laporan_Hotel_Booking_Analytics.pdf`](Laporan_Hotel_Booking_Analytics.pdf) | Laporan untuk dikumpulkan (32 halaman): pendahuluan, arsitektur, rancangan database, daftar fitur, deskripsi setiap halaman. `.docx` adalah versi Word yang bisa diedit |
+| [`Presentasi_Hotel_Booking_Analytics.pdf`](Presentasi_Hotel_Booking_Analytics.pdf) | Slide presentasi akhir (17 slide, sekitar 15 menit + demo 5 menit), template sama dengan deck pengajuan. `.pptx` berisi catatan pembicara per slide |
 | [`hotel-booking-analytics/`](hotel-booking-analytics/) | Source code lengkap + dataset; lihat [README-nya](hotel-booking-analytics/README.md) |
 
 ## Menjalankan
@@ -49,7 +50,8 @@ docker compose restart producer                                     # putar ulan
   Naskah demo: [hotel-booking-analytics/DEMO.md](hotel-booking-analytics/DEMO.md).
 - 9 Des 2026: laporan selesai, [Laporan_Hotel_Booking_Analytics.pdf](Laporan_Hotel_Booking_Analytics.pdf)
   (versi Word untuk diedit: `Laporan_Hotel_Booking_Analytics.docx`).
-- Belum: uji di laptop anggota lain, slide presentasi PDF, video demo.
+- 10 Des 2026: slide presentasi selesai ([Presentasi_Hotel_Booking_Analytics.pdf](Presentasi_Hotel_Booking_Analytics.pdf)).
+- Belum: uji di laptop anggota lain, video demo, zip ke SCELE.
 - Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
   "menurut tanggal kedatangan"), slide 5 (contoh `B-000123`, `room_nights`), slide 6
