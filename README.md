@@ -11,8 +11,8 @@ Kafka dan diberi skor risiko pembatalan, lalu semuanya ditampilkan di dashboard 
 | [`Project Brief Hotel Booking Analytics.md`](Project%20Brief%20Hotel%20Booking%20Analytics.md) | **Mulai dari sini.** Konteks lengkap project (tugas, dataset, arsitektur, rancangan database, model, halaman, pembagian tugas) yang sudah sesuai dengan kode, plus **Log perubahan** di bagian bawah |
 | `Project Brief Hotel Booking Analytics.pdf` | Versi asli brief (6 Nov 2026), sebelum disesuaikan; perbedaannya tercatat di Log perubahan |
 | `Hotel_Booking_Analytics_BDL.pptx` | Deck pengajuan project (13 slide). Slide 1 sampai 10 versi pengajuan; slide 11 sampai 13 berisi apa yang berubah dan alasannya |
-| [`Laporan_Hotel_Booking_Analytics.pdf`](Laporan_Hotel_Booking_Analytics.pdf) | Laporan untuk dikumpulkan (32 halaman): pendahuluan, arsitektur, rancangan database, daftar fitur, deskripsi setiap halaman. `.docx` adalah versi Word yang bisa diedit |
-| [`Presentasi_Hotel_Booking_Analytics.pdf`](Presentasi_Hotel_Booking_Analytics.pdf) | Slide presentasi akhir (17 slide, sekitar 15 menit + demo 5 menit), template sama dengan deck pengajuan. `.pptx` berisi catatan pembicara per slide |
+| [`Laporan_Hotel_Booking_Analytics.pdf`](Laporan_Hotel_Booking_Analytics.pdf) | Laporan untuk dikumpulkan (33 halaman): pendahuluan, arsitektur, rancangan database, daftar fitur, deskripsi setiap halaman. `.docx` adalah versi Word yang bisa diedit |
+| [`Presentasi_Hotel_Booking_Analytics.pdf`](Presentasi_Hotel_Booking_Analytics.pdf) | Slide presentasi akhir (18 slide: sekitar 13 menit slide + 5 menit demo langsung, sisa 2 menit cadangan), template sama dengan deck pengajuan. `.pptx` berisi catatan pembicara dan alokasi waktu per slide |
 | [`hotel-booking-analytics/`](hotel-booking-analytics/) | Source code lengkap + dataset; lihat [README-nya](hotel-booking-analytics/README.md) |
 
 ## Menjalankan
@@ -32,8 +32,9 @@ Perintah yang sering dipakai (sama di PowerShell dan bash, dijalankan dari `hote
 ```bash
 docker compose run --rm -e FORCE_RELOAD=1 etl                       # muat ulang data ke index baru + latih ulang model
 docker compose run --rm -e FORCE_RETRAIN=1 etl                      # hanya latih ulang model
-docker compose run --rm producer python -m streaming.reset_stream   # hapus booking stream, lalu:
-docker compose restart producer                                     # putar ulang stream dari awal
+docker compose stop producer                                        # putar ulang stream dari awal:
+docker compose exec consumer python -m streaming.reset_stream       # hapus booking stream (producer harus berhenti)
+docker compose start producer
 ```
 
 ## Status (9 Des 2026)
@@ -51,7 +52,8 @@ docker compose restart producer                                     # putar ulan
 - 9 Des 2026: laporan selesai, [Laporan_Hotel_Booking_Analytics.pdf](Laporan_Hotel_Booking_Analytics.pdf)
   (versi Word untuk diedit: `Laporan_Hotel_Booking_Analytics.docx`).
 - 10 Des 2026: slide presentasi selesai ([Presentasi_Hotel_Booking_Analytics.pdf](Presentasi_Hotel_Booking_Analytics.pdf)).
-- Belum: uji di laptop anggota lain, video demo, zip ke SCELE.
+- 13 Des 2026: review ulang semua deliverable (kepatuhan pada soal, akurasi angka, link, proofreading) dan perbaikannya.
+- Belum: uji di laptop anggota lain, video demo (urutan 16 langkah di DEMO.md), zip ke SCELE.
 - Deck: slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
   "menurut tanggal kedatangan"), slide 5 (contoh `B-000123`, `room_nights`), slide 6
@@ -64,4 +66,4 @@ docker compose restart producer                                     # putar ulan
   (mapping eksplisit, `dynamic: strict`), `hotel-booking-analytics/etl/run_etl.py` (index template, alias,
   `_reindex`), `hotel-booking-analytics/streaming/outcome_updater.py` (partial update + `if_seq_no`), dan
   `hotel-booking-analytics/app/lib/queries.py` (query dan agregasi Elasticsearch; sebagian ada langsung di `app/views/`).
-- Dataset: Antonio, Almeida & Nunes (2019), *Hotel booking demand datasets*, Data in Brief, lisensi CC BY 4.0.
+- Dataset: Antonio, de Almeida & Nunes (2019), *Hotel booking demand datasets*, Data in Brief, lisensi CC BY 4.0.

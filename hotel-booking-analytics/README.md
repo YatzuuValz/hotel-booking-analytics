@@ -27,7 +27,7 @@ Butuh Docker Desktop dengan RAM minimal 4 GB untuk Docker.
    bisa diunduh dari mirror TidyTuesday:
 
    ```bash
-   curl -L -o data/hotel_bookings.csv https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/2020/2020-02-11/hotels.csv
+   curl -L -o data/hotel_bookings.csv https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2020/2020-02-11/hotels.csv
    ```
 2. Jalankan:
 
@@ -39,7 +39,7 @@ Butuh Docker Desktop dengan RAM minimal 4 GB untuk Docker.
 
 Saat pertama kali, Docker men-download image (sekitar 2 sampai 3 GB) dan membangun satu image Python
 (sekitar 2 menit). Lalu service `etl` memuat data (sekitar 15 detik) dan melatih model (sekitar 1 menit).
-Setelah itu `producer` dan `consumer` mulai jalan, dan halaman **Live Monitor** terisi booking baru setiap 1 sampai 2 detik.
+Setelah itu `producer` dan `consumer` mulai jalan, dan producer mengirim satu booking setiap 1 sampai 2 detik; halaman **Live Monitor** memperbarui feed-nya setiap 5 detik.
 Setelah image ter-download, semuanya jalan tanpa internet (peta dunia juga disimpan lokal di `app/static/`).
 Naskah demo langkah demi langkah ada di [DEMO.md](DEMO.md).
 
@@ -99,7 +99,7 @@ streaming/
   demo.py            bantuan demo: info alias/index, uji mapping strict, kirim pesan rusak ke DLQ
 app/
   Home.py            navigasi + filter global di sidebar
-  lib/queries.py     semua Query DSL Elasticsearch yang dipakai dashboard
+  lib/queries.py     Query DSL bersama (filter, KPI, tren, segmen); query khusus satu halaman ada di file halamannya
   views/             8 halaman (bukan pages/, karena navigasi lewat st.navigation)
   static/            world_110m.json, garis peta dunia untuk Asal Tamu (supaya jalan offline)
 ../Project Brief Hotel Booking Analytics.md   konteks lengkap project + log perubahan (di folder atas)
@@ -183,7 +183,7 @@ dan segmen; Info Model tanpa filter. Halaman 1 sampai 5 memberi catatan **data p
 * Hasil Random Forest (model `20261208-182313`): ROC-AUC validasi 0,790, replay 0,795; replay precision 64%,
   recall 29%, precision@10% 66% (cancel rate replay 28,7%). Logistic Regression: validasi 0,776.
 * Risk level: Rendah < 0,4 ≤ Sedang < 0,7 ≤ Tinggi. Di replay, booking Tinggi 87% benar-benar batal,
-  Sedang 59%, Rendah 21,5%. Halaman Info Model menunjukkan angka ini untuk validasi, replay, dan stream yang
+  Sedang 58,5%, Rendah 21,5%. Halaman Info Model menunjukkan angka ini untuk validasi, replay, dan stream yang
   hasil akhirnya sudah tercatat.
 
 ## Keterbatasan
@@ -192,8 +192,8 @@ dan segmen; Info Model tanpa filter. Halaman 1 sampai 5 memberi catatan **data p
 * Tidak ada jumlah kamar, jadi okupansi diganti **room nights**.
 * Streaming adalah simulasi (replay data lama). Tanggal kedatangan booking stream tetap tanggal asli;
   waktu masuk sistem ada di `ingested_at`.
-* Kedatangan April sampai Agustus 2017 di data historis kebanyakan booking jauh hari, jadi cancel rate-nya
-  tampak 51 sampai 53% (aslinya 43 sampai 44%). Dashboard menandainya sebagai data parsial; service `outcomes`
+* Kedatangan April sampai Juni 2017 di data historis kebanyakan booking jauh hari, jadi cancel rate-nya
+  tampak 51 sampai 53% (aslinya sekitar 43%). Dashboard menandainya sebagai data parsial; service `outcomes`
   melengkapinya selama stream berjalan.
 
 ## Kalau ada masalah
@@ -214,5 +214,5 @@ dan segmen; Info Model tanpa filter. Halaman 1 sampai 5 memberi catatan **data p
 
 ## Sumber
 
-* Antonio, Almeida & Nunes (2019), [Hotel booking demand datasets](https://repositorio.iscte-iul.pt/bitstream/10071/16929/1/Hotelbookingdemanddatasets.pdf), Data in Brief, CC BY 4.0.
+* Antonio, de Almeida & Nunes (2019), [Hotel booking demand datasets](https://repositorio.iscte-iul.pt/bitstream/10071/16929/1/Hotelbookingdemanddatasets.pdf), Data in Brief, CC BY 4.0.
 * [Hotel Booking Demand (Kaggle)](https://www.kaggle.com/datasets/jessemostipak/hotel-booking-demand).

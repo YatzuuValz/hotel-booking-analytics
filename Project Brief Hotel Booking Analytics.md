@@ -73,7 +73,7 @@ Compose.
 
 ## Dataset
 
-Dataset-nya [Hotel Booking Demand di Kaggle](https://www.kaggle.com/datasets/jessemostipak/hotel-booking-demand): satu file `hotel_bookings.csv` berisi 119.390 booking dengan 32 kolom, dari dua hotel di Portugal. Data aslinya berasal dari [paper Antonio, Almeida & Nunes (2019), "Hotel booking demand datasets"](https://repositorio.iscte-iul.pt/bitstream/10071/16929/1/Hotelbookingdemanddatasets.pdf) di jurnal Data in Brief, berlisensi CC BY 4.0.
+Dataset-nya [Hotel Booking Demand di Kaggle](https://www.kaggle.com/datasets/jessemostipak/hotel-booking-demand): satu file `hotel_bookings.csv` berisi 119.390 booking dengan 32 kolom, dari dua hotel di Portugal. Data aslinya berasal dari [paper Antonio, de Almeida & Nunes (2019), "Hotel booking demand datasets"](https://repositorio.iscte-iul.pt/bitstream/10071/16929/1/Hotelbookingdemanddatasets.pdf) di jurnal Data in Brief, berlisensi CC BY 4.0.
 
 - **Resort Hotel** (Algarve): 40.060 booking.
 - **City Hotel** (Lisbon): 79.330 booking.
@@ -116,7 +116,7 @@ Dataset-nya [Hotel Booking Demand di Kaggle](https://www.kaggle.com/datasets/jes
 - Datanya hotel Portugal tahun 2015 sampai 2017. Alasannya, data booking hotel Indonesia per transaksi tidak tersedia untuk publik, sedangkan pola bisnisnya (musim, lead time, pembatalan) berlaku umum. Pipeline-nya bisa dipakai untuk data hotel lain dengan struktur yang sama.
 - Tidak ada data jumlah total kamar, jadi okupansi tidak bisa dihitung dalam persen. Sebagai gantinya dipakai **room nights**, yaitu jumlah malam menginap yang terjual per periode.
 - Streaming adalah simulasi: data lama diputar ulang seolah-olah booking baru yang masuk.
-- **Data kedatangan 2017 tidak lengkap di data historis.** Data historis hanya berisi booking yang dibuat sebelum 7 Maret 2017. Kedatangan April sampai Agustus 2017 yang sudah ada di sana kebanyakan booking jauh hari, yang lebih sering batal. Akibatnya cancellation rate bulan itu tampak 51 sampai 53%, padahal di data lengkap hanya 43 sampai 44%. Dashboard memberi catatan "data parsial" dan arsiran pada bulan tersebut. Angkanya makin lengkap selama stream berjalan, karena service `outcomes` mengisi hasil akhir booking stream (lihat Alur data).
+- **Data kedatangan 2017 tidak lengkap di data historis.** Data historis hanya berisi booking yang dibuat sebelum 7 Maret 2017. Kedatangan April sampai Juni 2017 yang sudah ada di sana kebanyakan booking jauh hari, yang lebih sering batal. Akibatnya cancellation rate bulan itu tampak 51 sampai 53%, padahal di data lengkap hanya sekitar 43%. Dashboard memberi catatan "data parsial" dan arsiran pada bulan tersebut. Angkanya makin lengkap selama stream berjalan, karena service `outcomes` mengisi hasil akhir booking stream (lihat Alur data).
 
 ## Arsitektur
 
@@ -252,7 +252,7 @@ Pengaturan index: `number_of_shards: 1`, `number_of_replicas: 0` (karena hanya s
 | Kebutuhan dashboard | Fitur Elasticsearch |
 |---|---|
 | KPI: total booking, cancellation rate, rata-rata ADR, revenue, room nights | `bool` + `filter`, agregasi `filter`, `avg`, `sum` |
-| Cancellation rate per kelompok | Pipeline aggregation `bucket_script` (batal ÷ berstatus) di dalam tiap bucket |
+| Cancellation rate per kelompok | Pipeline aggregation `bucket_script` (batal ÷ booking berstatus diketahui) di dalam tiap bucket |
 | Tren bulanan booking vs batal | `date_histogram` per bulan + sub-agregasi |
 | Pola musim (bulan dalam setahun) | Agregasi `terms` pada `arrival_month` |
 | Distribusi per segmen, channel, negara, jenis deposit | Agregasi `terms`; median dan kuartil ADR dengan `percentiles` |
@@ -319,7 +319,7 @@ Batas 0,4 dan 0,7 dicek pada data validasi: makin tinggi level, makin tinggi per
 | Risk level | Validasi: porsi booking | Validasi: benar-benar batal | Replay: porsi booking | Replay: benar-benar batal |
 |---|---|---|---|---|
 | Rendah | 88% | 21% | 82% | 21,5% |
-| Sedang | 7% | 60% | 16% | 59% |
+| Sedang | 7% | 60% | 16% | 58,5% |
 | Tinggi | 4% | 99,6% | 2% | 87% |
 
 Fitur paling berpengaruh (feature importance Random Forest): `deposit_type` 25%, `country` 15%, `lead_time` 11%, `market_segment` 8%, `previous_cancellations` 8%, `total_of_special_requests` 7%.
@@ -356,7 +356,7 @@ Catatan teknis untuk yang membangun dashboard:
 - Bagian Live Monitor dibungkus `st.fragment(run_every="5s")`, jadi hanya bagian itu yang refresh tiap 5 detik, bukan seluruh halaman.
 - Hasil query di-cache 60 detik dengan `@st.cache_data(ttl=60)` supaya dashboard tidak lambat. Bagian yang harus selalu baru (Live Monitor, status pipeline, evaluasi langsung di Info Model) tidak di-cache.
 - Halaman ada di `app/views/`, bukan `app/pages/`, supaya tidak tertukar dengan folder `pages/` bawaan Streamlit (menu otomatis); navigasi di sini diatur sendiri lewat `st.navigation`.
-- Semua query DSL dikumpulkan di `app/lib/queries.py`.
+- Query DSL yang dipakai beberapa halaman dikumpulkan di `app/lib/queries.py`; query khusus satu halaman (mis. `cardinality`, `prefix`, PIT, `significant_terms`) ada di file halamannya.
 - Kode negara `CN` dan `TMP` di dataset bukan ISO alpha-3, jadi diubah jadi `CHN` dan `TLS` saat ETL supaya muncul di peta.
 
 ## Struktur repository dan layanan Docker
@@ -444,7 +444,7 @@ Ada empat peran untuk tiga anggota (Yahya, Fattan, Auriel), jadi satu orang meme
 
 Urutan kerja:
 
-**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai (source code lengkap dan berjalan), repo GitHub sudah ada, dan clone bersih dari GitHub sudah diuji jalan dari nol sebagai project Docker terpisah. Deck sudah diberi slide pembaruan (11 sampai 13), dan naskah demo ada di `hotel-booking-analytics/DEMO.md`. Laporan sudah selesai (`Laporan_Hotel_Booking_Analytics.pdf`, 32 halaman, versi Word ikut disimpan). Slide presentasi akhir juga selesai (`Presentasi_Hotel_Booking_Analytics.pdf`, 17 slide, template deck pengajuan). Yang tersisa: uji di laptop anggota lain dan video demo.
+**Status 9 Des 2026:** tahap 1 sampai 4 sudah selesai (source code lengkap dan berjalan), repo GitHub sudah ada, dan clone bersih dari GitHub sudah diuji jalan dari nol sebagai project Docker terpisah. Deck sudah diberi slide pembaruan (11 sampai 13), dan naskah demo ada di `hotel-booking-analytics/DEMO.md`. Laporan sudah selesai (`Laporan_Hotel_Booking_Analytics.pdf`, 33 halaman, versi Word ikut disimpan). Slide presentasi akhir juga selesai (`Presentasi_Hotel_Booking_Analytics.pdf`, 18 slide, template deck pengajuan, catatan pembicara berisi alokasi waktu 18 menit). Yang tersisa: uji di laptop anggota lain dan video demo.
 
 1. **Setup.** Buat repo GitHub, jalankan Elasticsearch, Kafka, RustFS (dan Kibana kalau perlu) lewat Docker Compose di laptop semua anggota, lalu download dataset.
 2. **EDA dan ETL** (peran A). Bersihkan data, buat kolom turunan, load ke Elasticsearch, cek hasilnya di Kibana.
@@ -475,7 +475,7 @@ Checklist pengumpulan:
 | As-of | Melatih model hanya dengan data yang hasilnya sudah diketahui pada tanggal tertentu, supaya tidak "melihat masa depan" |
 | Bucket | "Folder" utama tempat menyimpan file di object storage (S3, RustFS, MinIO) |
 | Bulk API | Cara mengirim ribuan dokumen ke Elasticsearch dalam satu request |
-| Cancellation rate | Persentase booking yang batal dari total booking |
+| Cancellation rate | Persentase booking yang batal dari booking yang statusnya sudah diketahui |
 | Consumer | Program yang membaca pesan dari Kafka lalu memprosesnya |
 | Data leakage | Model memakai informasi yang seharusnya belum diketahui saat prediksi, sehingga hasilnya terlihat bagus padahal palsu |
 | Dead letter queue (DLQ) | Topic khusus untuk pesan yang gagal diproses, supaya bisa diperiksa tanpa menghentikan consumer |
@@ -509,7 +509,7 @@ Checklist pengumpulan:
 ## Sources
 
 - PDF tugas "Project Basis Data Lanjut, Semester Gasal 2026/2027" dari dosen, dan sheet daftar kelompok project.
-- [Antonio, Almeida & Nunes (2019), Hotel booking demand datasets, Data in Brief](https://repositorio.iscte-iul.pt/bitstream/10071/16929/1/Hotelbookingdemanddatasets.pdf)
+- [Antonio, de Almeida & Nunes (2019), Hotel booking demand datasets, Data in Brief](https://repositorio.iscte-iul.pt/bitstream/10071/16929/1/Hotelbookingdemanddatasets.pdf)
 - [MinIO in maintenance mode: what it means for the Community Edition (DEV Community)](https://dev.to/alexandrev/minio-in-maintenance-mode-what-it-means-for-the-community-edition-oem-users-and-open-source-3o4j)
 - [RAGFlow issue #13840: MinIO berhenti merilis image Docker](https://github.com/infiniflow/ragflow/issues/13840)
 - Dataset: [Hotel Booking Demand (Kaggle)](https://www.kaggle.com/datasets/jessemostipak/hotel-booking-demand)
@@ -545,4 +545,5 @@ Perubahan dari rencana awal (versi PDF 6 Nov 2026). Isi di atas sudah memakai ve
 | 9 Des 2026 | ETL | `_reindex` kedua (`op_type: create`) setelah alias dipindah; index sisa dihapus otomatis | Booking yang masuk selama `FORCE_RELOAD` bisa hilang | Tidak ada data stream yang hilang saat muat ulang |
 | 9 Des 2026 | Dokumen | `hotel-booking-analytics/DEMO.md`: persiapan, urutan demo 13 langkah, demo langsung 6 menit, troubleshooting | Tidak ada naskah demo | Video demo dan demo presentasi |
 | 9 Des 2026 | Dokumen | Laporan PDF dan Word: pendahuluan, arsitektur, rancangan database, daftar fitur, deskripsi 8 halaman dengan screenshot | Belum ada laporan | Deliverable wajib (isi sesuai ketentuan soal) |
-| 10 Des 2026 | Dokumen | Slide presentasi akhir 17 slide (PPTX + PDF) dengan template deck pengajuan, screenshot dashboard, dan catatan pembicara | Hanya ada deck pengajuan | Deliverable wajib: presentasi maksimal 20 menit |
+| 10 Des 2026 | Dokumen | Slide presentasi akhir (PPTX + PDF) dengan template deck pengajuan, screenshot dashboard, dan catatan pembicara | Hanya ada deck pengajuan | Deliverable wajib: presentasi maksimal 20 menit |
+| 13 Des 2026 | Dokumen | Review ulang dengan 4 pemeriksa (kepatuhan soal, akurasi angka, link, proofreading). Laporan: sitasi untuk semua pustaka, Daftar Pustaka urut abjad dengan link, logo UI di sampul, subbab skala data, ambang risk level, beberapa angka diberi keterangan "data historis". Slide: catatan pembicara diperbaiki (sebelumnya rusak), slide Referensi, 4 grup halaman, link bisa diklik. DEMO.md: video 16 langkah yang mencakup semua fitur Tabel 4.1, demo langsung 5 menit | Ada catatan rusak, klaim berlebihan, dan beberapa angka tidak presisi | Persiapan pengumpulan |

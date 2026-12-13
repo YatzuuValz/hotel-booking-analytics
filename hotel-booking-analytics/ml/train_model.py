@@ -12,7 +12,7 @@ Only outcomes that were already known at prediction time are used ("as-of" train
 * test       = the replay part (exactly the bookings the stream will send)
 
 Logistic Regression (baseline) and Random Forest are compared on validation ROC-AUC.
-The winner is refit on the whole historical part and saved as one scikit-learn Pipeline.
+The winner is refit on the whole as-of training pool and saved as one scikit-learn Pipeline.
 """
 import io
 import time

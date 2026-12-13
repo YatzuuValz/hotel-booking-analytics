@@ -14,10 +14,11 @@ lewat Docker, dan setelah image ter-download tidak perlu internet lagi (peta jug
 
    ```
    docker compose up --build -d
-   docker compose ps
+   docker compose ps -a
    ```
 
-   Tunggu sampai `etl` berstatus `Exited (0)` dan service lain `Up`. Cek http://localhost:8501.
+   Tunggu sampai `etl` berstatus `Exited (0)` dan service lain `Up` (tanpa `-a`, service yang sudah selesai
+   seperti `etl` tidak ditampilkan). Cek http://localhost:8501.
 
 ## 2. Sebelum merekam (20 sampai 30 menit sebelumnya)
 
@@ -30,8 +31,9 @@ docker compose exec consumer python -m streaming.reset_stream
 docker compose start producer
 ```
 
-Hasil akhir booking stream mulai tercatat setelah sekitar 10 menit (service `outcomes` menunggu
-"jam replay" melewati tanggal check-out). Kalau ingin langsung ada untuk demo:
+Hasil akhir booking stream tercatat bertahap: service `outcomes` mencatatnya begitu "jam replay" (tanggal
+booking terbaru yang sudah dikirim) melewati `reservation_status_date` booking itu, yaitu tanggal batal atau
+check-out. Dalam 10 menit pertama baru puluhan booking yang punya hasil akhir. Kalau ingin langsung ada untuk demo:
 
 ```
 docker compose exec consumer python -m streaming.outcome_updater --all
@@ -43,28 +45,42 @@ Opsional, stream lebih cepat: salin `.env.example` ke `.env`, ubah `STREAM_DELAY
 Checklist: semua service `Up`, browser di zoom 90% sampai 100%, notifikasi laptop dimatikan,
 tab yang dibuka: dashboard (`localhost:8501`), RustFS console (`localhost:9001`), terminal.
 
-## 3. Urutan demo (video sekitar 12 sampai 15 menit)
+## 3. Urutan video demo (sekitar 15 menit)
 
-| # | Menit | Tampilkan | Cara | Poin yang dijelaskan |
-|---|---|---|---|---|
-| 1 | 0:00 | Arsitektur | Slide 4 / diagram brief | Dua jalur (batch dan streaming) bertemu di Elasticsearch |
-| 2 | 1:00 | Semua service jalan | `docker compose ps`, lalu `docker compose logs etl` | 8 service; log ETL run pertama: 182 baris dibuang, cut-off 7 Mar 2017, bulk load, alias, hasil training (kalau ETL sudah pernah jalan, lognya hanya "dilewati": tunjukkan nomor 13) |
-| 3 | 2:30 | Staging S3 | RustFS console `localhost:9001` (login `rustfsadmin` / `rustfsadmin`) | Bucket `raw/` (CSV asli), `clean/` (Parquet), `models/` (model + metadata) |
-| 4 | 3:30 | Rancangan NoSQL | `docker compose exec consumer python -m streaming.demo info` | Alias `hotel-bookings` → index berversi, index template, `_meta`, jumlah dokumen per sumber |
-| 5 | 4:30 | Skema terkontrol | `docker compose exec consumer python -m streaming.demo strict` | `dynamic: strict` menolak field yang tidak ada di mapping |
-| 6 | 5:00 | Ringkasan | Dashboard, halaman Ringkasan | KPI dari agregasi; buka "Query Elasticsearch" untuk menunjukkan Query DSL |
-| 7 | 6:00 | Tren & Musim | Klik satu bulan → daftar booking → klik satu booking | Drill-down; arsiran "data parsial" untuk 2017 |
-| 8 | 7:30 | Segmen, Pembatalan, Asal Tamu | Ganti filter di sidebar, klik segmen, klik negara di peta | Filter global, `terms`, `range`, `percentiles`, `cardinality`, `bucket_script` |
-| 9 | 9:00 | Live Monitor | Tunggu booking masuk, klik booking merah | Booking dari Kafka langsung diberi skor; feed dijeda saat detail dibuka |
-| 10 | 10:30 | Ketahanan pipeline | `docker compose exec consumer python -m streaming.demo dlq` | Pesan rusak masuk topic `new-bookings-dlq`, consumer tetap jalan |
-| 11 | 11:30 | Cari Booking | Cari `CH-0401`, download CSV | `prefix` query; export lewat PIT + `search_after` tanpa batas 10.000 |
-| 12 | 12:30 | Info Model | Halaman Info Model | Perbandingan model, as-of training, evaluasi langsung dari partial update (`if_seq_no`), `significant_terms` |
-| 13 | 14:00 | (opsional) Muat ulang tanpa downtime | `docker compose run --rm -e FORCE_RELOAD=1 etl` sambil dashboard tetap dibuka | Index baru, `_reindex` dokumen stream, alias dipindah atomik |
+Video wajib menunjukkan semua fitur di Tabel 4.1 laporan. Kolom "Fitur" merujuk ke nomor di tabel itu.
 
-Untuk demo langsung saat presentasi (maksimal 20 menit termasuk slide), cukup nomor 4, 7, 9, 10,
-dan 12 (sekitar 6 menit). Siapkan videonya sebagai cadangan.
+| # | Menit | Tampilkan | Cara | Poin yang dijelaskan | Fitur |
+|---|---|---|---|---|---|
+| 1 | 0:00 | Arsitektur | Slide 5 presentasi (atau Gambar 2.1 laporan) | Dua jalur (batch dan streaming) bertemu di Elasticsearch | – |
+| 2 | 0:45 | Semua service jalan | `docker compose ps -a`, lalu `docker compose logs etl` | 8 service dari satu perintah `docker compose up`; log ETL: 182 baris dibuang, cut-off 7 Mar 2017, bulk load, alias, hasil training (kalau ETL sudah pernah jalan, lognya hanya "dilewati"; log lengkap terlihat di langkah 16) | 1, 23 |
+| 3 | 1:45 | Staging S3 | RustFS console `localhost:9001` (login `rustfsadmin` / `rustfsadmin`) | Bucket `raw/` (CSV asli), `clean/` (Parquet), `models/` (model + metadata) | 2 |
+| 4 | 2:30 | Rancangan NoSQL | `docker compose exec consumer python -m streaming.demo info` | Alias `hotel-bookings` → index berversi, index template, `_meta`, jumlah dokumen per sumber | 6 |
+| 5 | 3:15 | Skema terkontrol | `docker compose exec consumer python -m streaming.demo strict` | `dynamic: strict` menolak field yang tidak ada di mapping | – |
+| 6 | 3:45 | Ringkasan dan filter global | Halaman Ringkasan; di sidebar ganti Tipe hotel, Rentang tanggal kedatangan, Market segment, dan Sumber data (Historis / Stream) | KPI dari agregasi berubah mengikuti filter; buka "Query Elasticsearch" untuk menunjukkan Query DSL | 7, 8, 14 |
+| 7 | 5:00 | Tren & Musim | Klik satu bulan → daftar booking → klik satu booking; lihat grafik ADR dan room nights | Drill-down sampai detail; pola musim; arsiran "data parsial" untuk 2017 | 9, 13, 15 |
+| 8 | 6:15 | Segmen Pasar | Ganti "Kelompokkan menurut" (Market segment, Distribution channel, Tipe customer, Paket makan), klik satu batang | `terms`, `bucket_script`, `percentiles` untuk median ADR | 10, 13 |
+| 9 | 7:00 | Analisis Pembatalan | Pilih beberapa dari 7 faktor (mis. Lead time, Jenis deposit, Riwayat batal sebelumnya) | `range` untuk lead time; faktor dengan cancellation rate tertinggi | 11 |
+| 10 | 7:45 | Asal Tamu | Ganti "Warna peta" (Jumlah booking / Cancellation rate), klik satu negara di peta | `cardinality` jumlah negara; tren dan daftar booking negara itu | 12, 13 |
+| 11 | 8:30 | Live Monitor | Tunggu booking masuk; nyalakan "Hanya tampilkan risiko Tinggi"; klik booking merah; klik "▶ Lanjutkan live" | Booking dari Kafka langsung diberi skor; feed dijeda saat detail dibuka | 4, 16, 17 |
+| 12 | 9:45 | Ikuti satu booking | `docker compose logs -f --tail 3 producer consumer`, catat satu ID dari baris "Terkirim", lalu ketik ID itu di Cari Booking | Satu booking berjalan dari replay → Kafka → consumer (skor) → Elasticsearch → dashboard | 3, 4 |
+| 13 | 10:30 | Ketahanan pipeline | `docker compose exec consumer python -m streaming.demo dlq` | Pesan rusak masuk topic `new-bookings-dlq`, consumer tetap jalan | 22 |
+| 14 | 11:15 | Cari Booking | Ketik ID lengkap `CH-064910` (detail, termasuk prediksi vs kenyataan); ketik awalan `CH-0401`; pakai filter Risk level, Status pembatalan, Negara, Jenis deposit; klik "Siapkan file CSV" lalu download | GET by `_id`, `prefix` query, export lewat PIT + `search_after` tanpa batas 10.000 | 17, 18, 19 |
+| 15 | 12:30 | Info Model | Halaman Info Model | Perbandingan model, as-of training, evaluasi langsung dari partial update (`if_seq_no`), `significant_terms` | 5, 20, 21 |
+| 16 | 13:30 | Muat ulang tanpa downtime | `docker compose run --rm -e FORCE_RELOAD=1 etl python -m etl.run_etl` sambil dashboard tetap dibuka dan di-refresh | Index baru, `_reindex` dokumen stream, alias dipindah atomik; dashboard tidak pernah kosong | 6 |
 
-## 4. Kalau ada masalah
+## 4. Demo langsung saat presentasi (5 menit)
+
+Total presentasi maksimal 20 menit: slide sekitar 13 menit, demo 5 menit, sisa 2 menit cadangan.
+Urutannya sama dengan slide 15. Kalau ada kendala, putar bagian yang sama dari video.
+
+| Menit | Langkah di atas | Yang ditunjukkan |
+|---|---|---|
+| 0:00 | 4 dan 5 | `streaming.demo info` lalu `streaming.demo strict` |
+| 1:00 | 7 | Tren & Musim: klik bulan → daftar → detail; ganti satu filter di sidebar |
+| 2:15 | 11 | Live Monitor: booking baru masuk, klik booking merah, lanjutkan live |
+| 3:30 | 13 dan 15 | `streaming.demo dlq`, lalu Info Model: prediksi dibanding hasil nyata |
+
+## 5. Kalau ada masalah
 
 | Gejala | Penyebab dan solusi |
 |---|---|
