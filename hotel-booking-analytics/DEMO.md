@@ -51,7 +51,7 @@ Video wajib menunjukkan semua fitur di Tabel 4.1 laporan. Kolom "Fitur" merujuk 
 
 | # | Menit | Tampilkan | Cara | Poin yang dijelaskan | Fitur |
 |---|---|---|---|---|---|
-| 1 | 0:00 | Arsitektur | Slide 5 presentasi (atau Gambar 2.1 laporan) | Dua jalur (batch dan streaming) bertemu di Elasticsearch | – |
+| 1 | 0:00 | Arsitektur | Slide 4 presentasi (atau Gambar 2.1 laporan) | Dua jalur (batch dan streaming) bertemu di Elasticsearch | – |
 | 2 | 0:45 | Semua service jalan | `docker compose ps -a`, lalu `docker compose logs etl` | 8 service dari satu perintah `docker compose up`; log ETL: 182 baris dibuang, cut-off 7 Mar 2017, bulk load, alias, hasil training (kalau ETL sudah pernah jalan, lognya hanya "dilewati"; log lengkap terlihat di langkah 16) | 1, 23 |
 | 3 | 1:45 | Staging S3 | RustFS console `localhost:9001` (login `rustfsadmin` / `rustfsadmin`) | Bucket `raw/` (CSV asli), `clean/` (Parquet), `models/` (model + metadata) | 2 |
 | 4 | 2:30 | Rancangan NoSQL | `docker compose exec consumer python -m streaming.demo info` | Alias `hotel-bookings` → index berversi, index template, `_meta`, jumlah dokumen per sumber | 6 |
@@ -70,7 +70,7 @@ Video wajib menunjukkan semua fitur di Tabel 4.1 laporan. Kolom "Fitur" merujuk 
 
 ## 4. Demo langsung saat presentasi (2,5 menit)
 
-Total presentasi sekitar 10 menit (batas soal 20 menit): slide sekitar 8 menit, demo 2,5 menit.
+Total presentasi sekitar 11 menit (batas soal 20 menit): slide sekitar 8,5 menit, demo 2,5 menit.
 Urutannya sama dengan slide 14. Buka tiga tab lebih dulu (Tren & Musim, Live Monitor, Info Model)
 dan ketik dua perintah demo sekali sebelum maju. Kalau ada kendala, putar bagian yang sama dari video.
 
