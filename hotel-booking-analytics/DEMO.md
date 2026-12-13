@@ -68,17 +68,20 @@ Video wajib menunjukkan semua fitur di Tabel 4.1 laporan. Kolom "Fitur" merujuk 
 | 15 | 12:30 | Info Model | Halaman Info Model | Perbandingan model, as-of training, evaluasi langsung dari partial update (`if_seq_no`), `significant_terms` | 5, 20, 21 |
 | 16 | 13:30 | Muat ulang tanpa downtime | `docker compose run --rm -e FORCE_RELOAD=1 etl python -m etl.run_etl` sambil dashboard tetap dibuka dan di-refresh | Index baru, `_reindex` dokumen stream, alias dipindah atomik; dashboard tidak pernah kosong | 6 |
 
-## 4. Demo langsung saat presentasi (5 menit)
+## 4. Demo langsung saat presentasi (2,5 menit)
 
-Total presentasi maksimal 20 menit: slide sekitar 13 menit, demo 5 menit, sisa 2 menit cadangan.
-Urutannya sama dengan slide 15. Kalau ada kendala, putar bagian yang sama dari video.
+Total presentasi sekitar 10 menit (batas soal 20 menit): slide sekitar 8 menit, demo 2,5 menit.
+Urutannya sama dengan slide 14. Buka tiga tab lebih dulu (Tren & Musim, Live Monitor, Info Model)
+dan ketik dua perintah demo sekali sebelum maju. Kalau ada kendala, putar bagian yang sama dari video.
 
 | Menit | Langkah di atas | Yang ditunjukkan |
 |---|---|---|
-| 0:00 | 4 dan 5 | `streaming.demo info` lalu `streaming.demo strict` |
-| 1:00 | 7 | Tren & Musim: klik bulan → daftar → detail; ganti satu filter di sidebar |
-| 2:15 | 11 | Live Monitor: booking baru masuk, klik booking merah, lanjutkan live |
-| 3:30 | 13 dan 15 | `streaming.demo dlq`, lalu Info Model: prediksi dibanding hasil nyata |
+| 0:00 | 5 | `streaming.demo strict`: dokumen dengan field asing ditolak |
+| 0:30 | 7 | Tren & Musim: klik bulan → daftar → detail; buka Query DSL |
+| 1:10 | 11 | Live Monitor: booking baru masuk, klik booking merah, lanjutkan live |
+| 1:55 | 13 dan 15 | `streaming.demo dlq`, lalu Info Model: prediksi dibanding hasil nyata |
+
+Kalau ada waktu lebih, tambahkan `streaming.demo info` (langkah 4) dan ganti satu filter di sidebar.
 
 ## 5. Kalau ada masalah
 
