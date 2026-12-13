@@ -53,7 +53,7 @@ docker compose start producer
   (versi Word untuk diedit: `Laporan_Hotel_Booking_Analytics.docx`).
 - 10 Des 2026: slide presentasi selesai ([Presentasi_Hotel_Booking_Analytics.pdf](Presentasi_Hotel_Booking_Analytics.pdf)).
 - 13 Des 2026: review ulang semua deliverable (kepatuhan pada soal, akurasi angka, link, proofreading) dan perbaikannya.
-- 14 Des 2026: deck presentasi akhir dibuat ulang dengan fokus pada hasil (temuan data, performa query, hasil model) dan desain baru, sekitar 11 menit; diperiksa ulang oleh 4 pemeriksa (angka, tampilan, isi, file dan link).
+- 14 Des 2026: deck presentasi akhir dibuat ulang dengan fokus pada hasil (temuan data, performa query, hasil model) di atas template UI yang sama dengan deck pengajuan, sekitar 11 menit; diperiksa ulang oleh 4 pemeriksa (angka, tampilan, isi, file dan link).
 - Belum: uji di laptop anggota lain, video demo (urutan 16 langkah di DEMO.md), zip ke SCELE.
 - Deck pengajuan (`Hotel_Booking_Analytics_BDL.pptx`): slide 11 sampai 13 ("Pembaruan") menjelaskan perubahan dari rancangan, perbaikan model, dan fitur baru.
   Slide 4 sampai 10 sengaja dibiarkan sebagai versi pengajuan, jadi masih menyebut: slide 4 (MinIO, pembagian
