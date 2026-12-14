@@ -311,9 +311,9 @@ Batas 0,4 dan 0,7 dicek pada data validasi: makin tinggi level, makin tinggi per
 | | Logistic Regression | Random Forest (terpilih) |
 |---|---|---|
 | ROC-AUC validasi | 0,776 | 0,790 |
-| Precision / recall validasi (ambang 0,3) | | 67% / 43% |
+| Precision / recall validasi (ambang 0,23) | | 58% / 54% |
 | ROC-AUC data replay | | 0,795 |
-| Precision / recall / F1 replay (ambang 0,3) | | 60% / 50% / 0,54 |
+| Precision / recall / F1 replay (ambang 0,23) | | 51% / 71% / 0,59 |
 | Precision@10% validasi / replay | | 78% / 66% |
 
 | Risk level | Validasi: porsi booking | Validasi: benar-benar batal | Replay: porsi booking | Replay: benar-benar batal |
@@ -327,7 +327,7 @@ Fitur paling berpengaruh (feature importance Random Forest): `deposit_type` 25%,
 Cara membaca hasil ini di laporan:
 
 - Model sebelumnya (8 Des) mendapat ROC-AUC 0,895 di validasi dan 0,829 di replay, tetapi angka itu terlalu bagus karena dua kebocoran: kolom parkir, dan data latih yang memuat booking yang hasilnya belum bisa diketahui pada tanggal itu. Angka sekarang lebih rendah tapi jujur, dan validasi (0,790) kini sejalan dengan replay (0,795).
-- Ambang evaluasi 0,3 dipakai karena hanya sekitar 29% booking batal; pada ambang 0,5 recall replay hanya 29%. Pada ambang 0,3 recall 50% artinya model menangkap separuh booking yang batal. Model sengaja dipakai untuk **mengurutkan prioritas**: dari 10% booking dengan skor tertinggi, 66% benar-benar batal, dua kali lipat cancellation rate rata-rata replay (28,7%). Booking Tinggi hampir pasti batal; booking Sedang perlu dicek.
+- Ambang evaluasi 0,23 dipakai karena hanya sekitar 29% booking batal dan pembatalan yang lolos lebih merugikan daripada telepon konfirmasi yang tidak perlu (recall diutamakan); pada ambang 0,5 recall replay hanya 29%. Pada ambang 0,23 model menangkap 71% booking yang batal, dengan precision 51%. Model sengaja dipakai untuk **mengurutkan prioritas**: dari 10% booking dengan skor tertinggi, 66% benar-benar batal, dua kali lipat cancellation rate rata-rata replay (28,7%). Booking Tinggi hampir pasti batal; booking Sedang perlu dicek.
 - Halaman Info Model juga menampilkan evaluasi langsung: booking stream yang hasil akhirnya sudah dicatat service `outcomes`, dikelompokkan per risk level.
 
 ## Halaman aplikasi
@@ -549,3 +549,4 @@ Perubahan dari rencana awal (versi PDF 6 Nov 2026). Isi di atas sudah memakai ve
 | 13 Des 2026 | Dokumen | Review ulang dengan 4 pemeriksa (kepatuhan soal, akurasi angka, link, proofreading). Laporan: sitasi untuk semua pustaka, Daftar Pustaka urut abjad dengan link, logo UI di sampul, subbab skala data, ambang risk level, beberapa angka diberi keterangan "data historis". Slide: catatan pembicara diperbaiki (sebelumnya rusak), slide Referensi, 4 grup halaman, link bisa diklik. DEMO.md: video 16 langkah yang mencakup semua fitur Tabel 4.1, demo langsung 5 menit | Ada catatan rusak, klaim berlebihan, dan beberapa angka tidak presisi | Persiapan pengumpulan |
 | 14 Des 2026 | Dokumen | Deck presentasi akhir dibuat ulang: 17 slide berfokus pada hasil (ringkasan hasil, empat temuan data dengan grafik native, waktu agregasi, hasil model per risk level, streaming), memakai template UI yang sama dengan deck pengajuan, sekitar 11 menit dengan demo 2,5 menit; DEMO.md bagian 4 disesuaikan. Review 4 pemeriksa: pembulatan ganda diperbaiki (mis. lead time 0–7 hari 9%, No Deposit 28%), 169 kode negara historis (bukan 177), alt text tanpa path lokal, sitasi di slide. Angka laporan disamakan dengan deck (Groups 62%, Portugal 59%, lead time 0 sampai 7 hari 9%) | Deck 18 slide dengan template deck pengajuan, sekitar 18 menit | Deck lama terasa mengulang deck pengajuan dan hampir tidak menampilkan temuan analitik |
 | 14 Des 2026 | Model | Ambang evaluasi precision/recall/F1/confusion matrix diganti dari 0,5 ke 0,3 (`DECISION_THRESHOLD`). Model dan risk score tidak berubah; metrik di `model_metadata.json` dihitung ulang dari model yang sama (hasil 0,5 direproduksi persis). Replay: precision 60%, recall 50%, F1 0,54, akurasi 76% | Ambang 0,5, recall 29% | Ambang 0,5 tidak cocok untuk data dengan sekitar 29% booking batal |
+| 14 Des 2026 | Model | Ambang evaluasi diturunkan lagi dari 0,3 ke 0,23 supaya recall sekitar 70%. Metrik di `model_metadata.json` dihitung ulang dari model yang sama (hasil 0,3 direproduksi persis). Replay: precision 51%, recall 71%, F1 0,59, akurasi 72%; validasi: precision 58%, recall 54%. Eksperimen pembanding (XGBoost, CatBoost, LightGBM, HistGradientBoosting) tidak lebih baik di validasi; terbaik di replay hanya +0,006 ROC-AUC, jadi Random Forest dipertahankan | Ambang 0,3, recall 50% | Kelompok mengutamakan recall: lebih baik telepon yang tidak perlu daripada pembatalan yang lolos |

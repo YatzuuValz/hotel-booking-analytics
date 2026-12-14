@@ -52,5 +52,6 @@ REPLAY_RESUME = _env("REPLAY_RESUME", "1") == "1"
 RISK_MEDIUM = float(_env("RISK_MEDIUM", "") or "0.4")  # empty value in compose = default
 RISK_HIGH = float(_env("RISK_HIGH", "") or "0.7")
 # Score at or above this counts as "predicted to cancel" when precision, recall, F1 and the
-# confusion matrix are computed. 0.3 instead of 0.5 because only about 29% of bookings cancel.
-DECISION_THRESHOLD = float(_env("DECISION_THRESHOLD", "") or "0.3")
+# confusion matrix are computed. Low on purpose: only about 29% of bookings cancel, and a missed
+# cancellation costs the hotel more than an extra confirmation call (recall over precision).
+DECISION_THRESHOLD = float(_env("DECISION_THRESHOLD", "") or "0.23")
