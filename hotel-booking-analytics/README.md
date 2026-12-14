@@ -180,8 +180,10 @@ dan segmen; Info Model tanpa filter. Halaman 1 sampai 5 memberi catatan **data p
 * Kolom yang dibuang karena data leakage: `is_canceled` (label), `reservation_status`,
   `reservation_status_date`, `assigned_room_type`, `booking_changes`, `required_car_parking_spaces`
   (parkir dicatat saat check-in: dari 7.416 booking berparkir tidak ada yang batal).
-* Hasil Random Forest (model `20261208-182313`): ROC-AUC validasi 0,790, replay 0,795; replay precision 64%,
-  recall 29%, precision@10% 66% (cancel rate replay 28,7%). Logistic Regression: validasi 0,776.
+* Hasil Random Forest (model `20261208-182313`): ROC-AUC validasi 0,790, replay 0,795; pada ambang 0,3
+  replay precision 60%, recall 50%, F1 0,54, precision@10% 66% (cancel rate replay 28,7%). Logistic Regression:
+  validasi 0,776. Ambang evaluasi 0,3 (bukan 0,5) karena hanya sekitar 29% booking batal; diatur lewat
+  `DECISION_THRESHOLD` di `common/config.py`. Pada ambang 0,5 recall replay hanya 29%.
 * Risk level: Rendah < 0,4 ≤ Sedang < 0,7 ≤ Tinggi. Di replay, booking Tinggi 87% benar-benar batal,
   Sedang 58,5%, Rendah 21,5%. Halaman Info Model menunjukkan angka ini untuk validasi, replay, dan stream yang
   hasil akhirnya sudah tercatat.

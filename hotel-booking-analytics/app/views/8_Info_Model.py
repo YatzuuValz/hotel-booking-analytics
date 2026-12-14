@@ -22,7 +22,11 @@ c[2].metric("Data latih (as-of)", fmt_int(meta["rows"].get("training_pool", meta
             help="Booking historis yang menginapnya selesai sebelum cut-off, jadi status akhirnya sudah diketahui")
 c[3].metric("Data uji (replay)", fmt_int(meta["rows"]["test_replay"]))
 
-st.markdown("#### Perbandingan model (data validasi, ambang 0,5)")
+def ambang(m: dict) -> str:
+    return f"{m.get('threshold', 0.5):.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+st.markdown(f"#### Perbandingan model (data validasi, ambang {ambang(next(iter(meta['validation'].values())))})")
 rows = []
 for kind, m in meta["validation"].items():
     rows.append({"Model": names.get(kind, kind), "ROC-AUC": m["roc_auc"], "Precision": m["precision"],
@@ -33,7 +37,7 @@ st.caption("Hanya status akhir yang sudah diketahui saat itu yang dipakai (as-of
            f"data latih. Cut-off replay: {meta.get('cutoff_booking_date', '-')}.")
 
 t = meta["test_replay"]
-st.markdown("#### Hasil pada data replay (booking yang dikirim lewat stream)")
+st.markdown(f"#### Hasil pada data replay (booking yang dikirim lewat stream, ambang {ambang(t)})")
 c = st.columns(5)
 c[0].metric("ROC-AUC", f"{t['roc_auc']:.3f}")
 c[1].metric("Precision", fmt_pct(t["precision"]), help="Dari booking yang ditandai berisiko, berapa persen benar-benar batal")
@@ -49,7 +53,7 @@ with left:
         x=["Prediksi: tidak batal", "Prediksi: batal"], y=["Aktual: tidak batal", "Aktual: batal"],
         text=[[cm["tn"], cm["fp"]], [cm["fn"], cm["tp"]]], texttemplate="%{text}", colorscale="Blues", showscale=False,
     ))
-    fig.update_layout(title="Confusion matrix (replay, ambang 0,5)", height=340, margin=dict(l=10, r=10, t=40, b=10),
+    fig.update_layout(title=f"Confusion matrix (replay, ambang {ambang(t)})", height=340, margin=dict(l=10, r=10, t=40, b=10),
                       yaxis_autorange="reversed")
     st.plotly_chart(fig, use_container_width=True)
 with right:

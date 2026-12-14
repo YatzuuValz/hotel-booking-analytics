@@ -61,7 +61,8 @@ def precision_at_k(y_true: np.ndarray, scores: np.ndarray, fraction: float = 0.1
     return float(np.mean(y_true[top]))
 
 
-def evaluate(y_true, scores, threshold: float = 0.5) -> dict:
+def evaluate(y_true, scores, threshold: float | None = None) -> dict:
+    threshold = config.DECISION_THRESHOLD if threshold is None else threshold
     y_true = np.asarray(y_true).astype(int)
     pred = (scores >= threshold).astype(int)
     tn, fp, fn, tp = confusion_matrix(y_true, pred, labels=[0, 1]).ravel()
